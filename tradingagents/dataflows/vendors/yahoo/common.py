@@ -6,9 +6,10 @@ import math
 import time
 
 import yfinance as yf
-from yfinance.exceptions import YFPricesMissingError, YFRateLimitError
+from yfinance.data import YfData
+from yfinance.exceptions import YFPricesMissingError, YFRateLimitError, YFTzMissingError
 
-from tradingagents.dataflows.errors import NoMarketDataError, VendorUnavailableError
+from tradingagents.dataflows.errors import NoMarketDataError, VendorError, VendorUnavailableError
 from tradingagents.dataflows.net import vendor_reachable
 
 logger = logging.getLogger(__name__)
@@ -52,7 +53,8 @@ def _answered_empty(exc: Exception) -> bool:
     yfinance raises YFPricesMissingError for that answer and also for an answer
     that was an error (an error status, or Yahoo describing a failure), so only
     a chart with no prices, or Yahoo saying the data does not exist, counts.
-    A missing time zone is not an answer: yfinance reports a failed lookup the same way.
+    A missing time zone is not an answer: yfinance reports a failed lookup the same
+    way, so ``price_history`` asks Yahoo which it was.
     """
     if isinstance(exc, YFPricesMissingError):
         reason = exc.yahoo_reason
@@ -71,7 +73,8 @@ def yf_retry(func, max_retries=3, base_delay=2.0):
     symbol. Yahoo answering that it has nothing for the symbol returns None,
     an empty answer. ``func`` should build its own Ticker and make the request
     itself: a Ticker keeps a failed ``info`` fetch as done, so asking the same
-    one again reads an empty profile.
+    one again reads an empty profile. A VendorError from ``func`` is already a
+    verdict, and is passed on.
     """
     for attempt in range(max_retries + 1):
         try:
@@ -85,7 +88,59 @@ def yf_retry(func, max_retries=3, base_delay=2.0):
                 raise VendorUnavailableError(
                     f"Yahoo Finance rate limited after {max_retries} retries: {exc}"
                 ) from exc
+        except VendorError:
+            raise
         except Exception as exc:
             if _answered_empty(exc):
                 return None
             raise VendorUnavailableError(f"Yahoo Finance request failed: {type(exc).__name__}") from exc
+
+
+def _has_chart(ticker: str) -> bool | None:
+    """Whether Yahoo has a price chart for ``ticker``; None if it did not say."""
+    response = YfData().get(f"{YAHOO_HOST}/v8/finance/chart/{ticker}",
+                            params={"range": "1d", "interval": "1d"}, timeout=10)
+    chart = response.json().get("chart") or {}
+    if chart.get("result"):
+        return True
+    # Yahoo's own answer, not a 404 page from something in between.
+    if response.status_code == 404 and (chart.get("error") or {}).get("code") == "Not Found":
+        return False
+    return None
+
+
+def price_history(func, symbol: str, canonical: str):
+    """``yf_retry`` for ``Ticker.history``: a symbol Yahoo has no chart for is no data.
+
+    yfinance raises the same errors for a mistyped or delisted symbol, for a
+    window without prices, and for a request that failed, so unless Yahoo gave
+    its reason it is asked whether it has a chart. The symbol's profile cannot
+    tell: many a delisted symbol still has one. An unknown symbol is raised, not
+    returned as None, which settlement reads as a window not traded yet.
+    """
+    def fresh():
+        # yfinance keeps a failed answer in memory and would give it again after
+        # Yahoo has recovered, so a failure makes it forget what it kept.
+        try:
+            return func()
+        except Exception:
+            YfData.cache_get.cache_clear()
+            raise
+
+    def ask():
+        try:
+            return fresh()
+        except (YFTzMissingError, YFPricesMissingError) as exc:
+            if getattr(exc, "yahoo_reason", None) and _answered_empty(exc):
+                raise
+            # exc.ticker is the ticker yfinance asked for, which for an ISIN is not ``canonical``.
+            has_chart = _has_chart(exc.ticker)
+            if has_chart is None:
+                raise VendorUnavailableError(f"Yahoo Finance gave no usable answer for {exc.ticker}") from exc
+            if not has_chart:
+                raise NoMarketDataError(symbol, canonical, "Yahoo has no price chart for it") from None
+        # Yahoo has the chart, so the window is empty or that request failed:
+        # take the answer it gives now.
+        return fresh()
+
+    return yf_retry(ask)

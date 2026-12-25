@@ -113,6 +113,10 @@ def _statement(ticker, freq, as_of_date, title, quarterly_attr, annual_attr) -> 
     what = title.lower()
     attr = quarterly_attr if freq.lower() == "quarterly" else annual_attr
     data = yf_retry(lambda: getattr(yf.Ticker(canonical), attr))
+    if data is not None:
+        # Yahoo mixes units, and half-year with full-year figures, in this row:
+        # Vodafone's goes from 0.09 to 4.5 over years in which its payouts halved.
+        data = data.drop(index="Dividend Per Share", errors="ignore").dropna(axis="columns", how="all")
     if data is None or data.empty:
         raise_for_empty(ticker, canonical, f"{what} data")
     return f"# {title} data for {canonical} ({freq})\n" + data.to_csv()

@@ -18,7 +18,33 @@ for the per-deploy cut workflow.
 
 ### Changed
 
+- **`yfinance` 1.8.0 to 1.9.0 in the lock.** Yahoo stopped sending some
+  income statement rows under their old names, so Total Revenue, EPS and
+  average shares had gone missing from its statements. 1.9.0 asks for
+  them under the new ones. This reaches the statements that come from
+  Yahoo because SEC EDGAR has none, such as those of TSM or 7203.T. US
+  filers' statements come from SEC EDGAR and are unchanged. The Dividend
+  Per Share row that comes with them is left out, because Yahoo mixes
+  units, and half-year with full-year figures, in it.
+  `stockstats` stays at 0.6.10.
+
 ### Fixed
+
+- **A mistyped or delisted ticker is reported as one, not as a Yahoo
+  outage.** `yfinance` raises the same errors for a symbol Yahoo does not
+  know and for a request that failed. The price tools now ask Yahoo's
+  chart endpoint which it was: its "Not Found" is reported as
+  `NO_DATA_AVAILABLE`, which tells the agents the symbol may be wrong, and
+  anything else is still an outage. Before, a delisted ticker was always
+  called an outage, and a mistyped one was from the third lookup in a
+  process. 1.9.0 would have made that every lookup.
+- **An outage no longer reads as a missing ticker when Yahoo gives no
+  reason.** An error in an unexpected shape was taken for a window without
+  prices, so a real ticker could be called invalid or delisted. The same
+  check now tells the two apart, and asks for the prices once more.
+- **A failed price request is not repeated from memory.** `yfinance` keeps
+  Yahoo's answers in memory, failed ones included, so a ticker could stay
+  unavailable long after Yahoo had recovered. A failure now clears them.
 
 ### Removed
 

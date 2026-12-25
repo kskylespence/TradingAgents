@@ -255,7 +255,8 @@ def test_yahoo_answering_not_found_is_no_data(yahoo, call):
 ])
 def test_only_yahoo_saying_a_window_has_no_prices_is_no_data(yahoo, debug, reason, absent):
     """yfinance raises YFPricesMissingError both when Yahoo answered with no prices
-    and when its answer was an error; only the first is a fact about the symbol."""
+    and when its answer was an error; only the first is a fact about the symbol.
+    Yahoo has a chart for this one (test_yahoo_unknown_symbol.py has the rest)."""
     from yfinance.exceptions import YFPricesMissingError
 
     from tradingagents.dataflows.errors import NoMarketDataError
@@ -265,6 +266,7 @@ def test_only_yahoo_saying_a_window_has_no_prices_is_no_data(yahoo, debug, reaso
         raise YFPricesMissingError("AAPL", debug, yahoo_reason=reason)
 
     yahoo.setattr(yf.Ticker, "history", no_prices)
+    yahoo.setattr(common, "_has_chart", lambda ticker: True)
 
     with pytest.raises(NoMarketDataError if absent else VendorUnavailableError):
         market.get_YFin_data_online("AAPL", "2026-09-21", "2026-09-25")
@@ -272,7 +274,8 @@ def test_only_yahoo_saying_a_window_has_no_prices_is_no_data(yahoo, debug, reaso
 
 @pytest.mark.unit
 def test_a_missing_time_zone_is_not_taken_for_an_answer(yahoo):
-    """yfinance reports a failed time-zone lookup the same way as a symbol without one."""
+    """yfinance reports a failed time-zone lookup the same way as a symbol without
+    one; Yahoo has a chart for this one (test_yahoo_unknown_symbol.py has the rest)."""
     from yfinance.exceptions import YFTzMissingError
 
     from tradingagents.dataflows.vendors.yahoo import market
@@ -281,6 +284,7 @@ def test_a_missing_time_zone_is_not_taken_for_an_answer(yahoo):
         raise YFTzMissingError("AAPL")
 
     yahoo.setattr(yf.Ticker, "history", no_tz)
+    yahoo.setattr(common, "_has_chart", lambda ticker: True)
 
     with pytest.raises(VendorUnavailableError):
         market.get_YFin_data_online("AAPL", "2026-09-21", "2026-09-25")
