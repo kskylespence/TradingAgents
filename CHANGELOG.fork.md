@@ -18,11 +18,44 @@ for the per-deploy cut workflow.
 
 ### Changed
 
+- **Locked dependencies refreshed.** `requirements.lock` is
+  regenerated with `--upgrade`, the frontend pins move to their latest
+  releases (`@types/node` stays on Node 24, the major the image builds
+  with), and `actions/setup-node` moves to v7.2.0. Two data packages are
+  held back because their new releases change what the analysts read and
+  carry no security fix. `stockstats` stays at 0.6.10: from 0.6.14 its
+  Bollinger bands use the population standard deviation, about 2.5%
+  narrower on 20 days. `yfinance` stays at 1.8.0: 1.9.0 reports an unknown
+  ticker as a Yahoo outage. The next `--upgrade` takes both, so decide on
+  them then.
+
 ### Fixed
+
+- **LLM calls work with the current OpenAI SDK.** The SDK now sends
+  requests with `httpx2`, whose current release refuses an
+  `httpx.Timeout`. The client passed one, so after a dependency refresh
+  every model call would have failed before it was sent. It now passes
+  `openai.Timeout`, which is always the class the installed SDK expects.
+  New tests make a real request to a local server, because the old ones
+  only read back the object they had set.
 
 ### Removed
 
 ### Security
+
+- **`orjson` replaced by `meteorjson`.** `orjson` has published memory
+  safety advisories and no fixed release. The LangChain packages that
+  used it (`langsmith`, `langgraph-sdk`) moved to `meteorjson`, a patched
+  fork by Trail of Bits, so refreshing them removes `orjson` from the
+  image. Trail of Bits says it will maintain the fork until 2027-05-31;
+  check what LangChain uses before then.
+- **The image installs a current `pip`.** The base image's installed copy
+  is old. `pip` is now in `requirements-build.in`, so the first install
+  replaces it with a locked, hash-checked release that moves with each lock
+  refresh. The `setuptools`
+  floor there rises to the first release with no known advisory.
+- **`parse5` patched** in the frontend's test tools (a denial of service
+  flaw). It is not part of the built site.
 
 ## [0.7.1+hf.4] — 2026-11-14
 

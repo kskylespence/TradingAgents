@@ -14,7 +14,7 @@ The env wins because operators set it deliberately deploy-wide.
 
 from __future__ import annotations
 
-import httpx
+import openai
 import pytest
 
 from tradingagents.llm_clients.capabilities import (
@@ -60,7 +60,7 @@ class TestPerModelReadTimeout:
     def test_kimi_k2_thinking_uses_300s_read_timeout(self):
         llm = _build("kimi-k2-thinking")
         t = llm.request_timeout
-        assert isinstance(t, httpx.Timeout)
+        assert isinstance(t, openai.Timeout)
         assert t.read == 300.0
         # Other fields stay tight.
         assert t.connect == 10.0
@@ -70,13 +70,13 @@ class TestPerModelReadTimeout:
     def test_glm_5_uses_120s_default_read_timeout(self):
         llm = _build("glm-5", provider="glm")
         t = llm.request_timeout
-        assert isinstance(t, httpx.Timeout)
+        assert isinstance(t, openai.Timeout)
         assert t.read == 120.0
 
     def test_gpt_oss_120b_uses_300s_read_timeout(self):
         llm = _build("gpt-oss:120b")
         t = llm.request_timeout
-        assert isinstance(t, httpx.Timeout)
+        assert isinstance(t, openai.Timeout)
         assert t.read == 300.0
 
 
@@ -88,7 +88,7 @@ class TestEnvOverridesCapability:
         monkeypatch.setenv("TRADINGAGENTS_LLM_READ_TIMEOUT", "60")
         llm = _build("kimi-k2-thinking")
         t = llm.request_timeout
-        assert isinstance(t, httpx.Timeout)
+        assert isinstance(t, openai.Timeout)
         # Env (60) wins over the capability default (300) for this model.
         assert t.read == 60.0
 
@@ -100,7 +100,7 @@ class TestUnknownModelFallback:
     def test_unknown_model_uses_120s_default(self):
         llm = _build("made-up-model:99")
         t = llm.request_timeout
-        assert isinstance(t, httpx.Timeout)
+        assert isinstance(t, openai.Timeout)
         assert t.read == 120.0
 
 

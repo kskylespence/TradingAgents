@@ -2,4 +2,8 @@
 # pyproject.toml files). Locked with the runtime dependencies so the Docker
 # build installs it hash-checked and builds with --no-build-isolation,
 # instead of pip fetching an unpinned setuptools from PyPI.
-setuptools>=80.9.0
+setuptools>=84.1.0
+# pip itself: the Python base image ships an old pip with published
+# advisories. Locking it makes the image's first `pip install` replace that
+# copy with a current, hash-checked one.
+pip>=26.2

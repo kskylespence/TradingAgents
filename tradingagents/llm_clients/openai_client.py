@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlparse
 
-import httpx
+import openai
 from langchain_core.messages import AIMessage
 from langchain_openai import ChatOpenAI
 
@@ -591,9 +591,11 @@ class OpenAIClient(BaseLLMClient):
         # row lets reasoning models (kimi-k2-thinking, gpt-oss, ...) avoid
         # the 120s default that pinned a real run for 37 minutes on
         # 2026-05-22. Connect/write/pool stay tight at 10s either way.
+        # openai.Timeout, not httpx.Timeout: it is always the class of the HTTP
+        # library the SDK uses (httpx2 now), which refuses httpx's own.
         if "timeout" not in llm_kwargs:
             read_s = resolve_read_timeout_seconds(self.model)
-            llm_kwargs["timeout"] = httpx.Timeout(
+            llm_kwargs["timeout"] = openai.Timeout(
                 connect=10.0, read=read_s, write=10.0, pool=10.0,
             )
 
