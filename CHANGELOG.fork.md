@@ -18,6 +18,16 @@ for the per-deploy cut workflow.
 
 ### Changed
 
+### Fixed
+
+### Removed
+
+### Security
+
+## [0.7.1+hf.6] — 2026-12-25
+
+### Changed
+
 - **`yfinance` 1.8.0 to 1.9.0 in the lock.** Yahoo stopped sending some
   income statement rows under their old names, so Total Revenue, EPS and
   average shares had gone missing from its statements. 1.9.0 asks for
@@ -45,10 +55,6 @@ for the per-deploy cut workflow.
 - **A failed price request is not repeated from memory.** `yfinance` keeps
   Yahoo's answers in memory, failed ones included, so a ticker could stay
   unavailable long after Yahoo had recovered. A failure now clears them.
-
-### Removed
-
-### Security
 
 ## [0.7.1+hf.5] — 2026-12-25
 
@@ -1347,7 +1353,8 @@ handful of upstream-PR backports that hadn't yet shipped in upstream
   Dockerfile ordering is fixed and the auto-discovery loader tolerates
   partial imports during boot.
 
-[Unreleased]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.5...HEAD
+[Unreleased]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.6...HEAD
+[0.7.1+hf.6]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.5...v0.7.1-hf.6
 [0.7.1+hf.5]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.4...v0.7.1-hf.5
 [0.7.1+hf.4]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.3...v0.7.1-hf.4
 [0.7.1+hf.3]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.2...v0.7.1-hf.3

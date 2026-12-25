@@ -24,6 +24,7 @@ the version installable by pip but unpublishable to PyPI by design
 | 0.7.1+hf.3                   | v0.7.1-hf.3   | TauricResearch v0.7.1          |
 | 0.7.1+hf.4                   | v0.7.1-hf.4   | TauricResearch v0.7.1          |
 | 0.7.1+hf.5                   | v0.7.1-hf.5   | TauricResearch v0.7.1          |
+| 0.7.1+hf.6                   | v0.7.1-hf.6   | TauricResearch v0.7.1          |
 
 Note the asymmetry: the **version string** uses `+` (PEP 440 local
 segment delimiter), the **git tag** uses `-` (`+` is not a legal git
