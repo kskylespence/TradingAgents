@@ -18,6 +18,16 @@ for the per-deploy cut workflow.
 
 ### Changed
 
+### Fixed
+
+### Removed
+
+### Security
+
+## [0.7.1+hf.5] — 2026-12-25
+
+### Changed
+
 - **Locked dependencies refreshed.** `requirements.lock` is
   regenerated with `--upgrade`, the frontend pins move to their latest
   releases (`@types/node` stays on Node 24, the major the image builds
@@ -38,8 +48,6 @@ for the per-deploy cut workflow.
   `openai.Timeout`, which is always the class the installed SDK expects.
   New tests make a real request to a local server, because the old ones
   only read back the object they had set.
-
-### Removed
 
 ### Security
 
@@ -1313,7 +1321,8 @@ handful of upstream-PR backports that hadn't yet shipped in upstream
   Dockerfile ordering is fixed and the auto-discovery loader tolerates
   partial imports during boot.
 
-[Unreleased]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.4...HEAD
+[Unreleased]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.5...HEAD
+[0.7.1+hf.5]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.4...v0.7.1-hf.5
 [0.7.1+hf.4]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.3...v0.7.1-hf.4
 [0.7.1+hf.3]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.2...v0.7.1-hf.3
 [0.7.1+hf.2]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.1...v0.7.1-hf.2
