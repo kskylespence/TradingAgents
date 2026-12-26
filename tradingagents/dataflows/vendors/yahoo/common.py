@@ -63,6 +63,19 @@ def _answered_empty(exc: Exception) -> bool:
     return getattr(getattr(exc, "response", None), "status_code", None) == 404
 
 
+def _fresh(func):
+    """``func()``, whose failure is not remembered.
+
+    yfinance keeps Yahoo's answers in memory, failed ones included, and would
+    give them again after Yahoo has recovered, so a failure makes it forget them.
+    """
+    try:
+        return func()
+    except Exception:
+        YfData.cache_get.cache_clear()
+        raise
+
+
 def yf_retry(func, max_retries=3, base_delay=2.0):
     """Execute a yfinance call with exponential backoff on rate limits.
 
@@ -78,7 +91,7 @@ def yf_retry(func, max_retries=3, base_delay=2.0):
     """
     for attempt in range(max_retries + 1):
         try:
-            return func()
+            return _fresh(func)
         except YFRateLimitError as exc:
             if attempt < max_retries:
                 delay = base_delay * (2 ** attempt)
@@ -118,18 +131,9 @@ def price_history(func, symbol: str, canonical: str):
     tell: many a delisted symbol still has one. An unknown symbol is raised, not
     returned as None, which settlement reads as a window not traded yet.
     """
-    def fresh():
-        # yfinance keeps a failed answer in memory and would give it again after
-        # Yahoo has recovered, so a failure makes it forget what it kept.
-        try:
-            return func()
-        except Exception:
-            YfData.cache_get.cache_clear()
-            raise
-
     def ask():
         try:
-            return fresh()
+            return _fresh(func)
         except (YFTzMissingError, YFPricesMissingError) as exc:
             if getattr(exc, "yahoo_reason", None) and _answered_empty(exc):
                 raise
@@ -141,6 +145,6 @@ def price_history(func, symbol: str, canonical: str):
                 raise NoMarketDataError(symbol, canonical, "Yahoo has no price chart for it") from None
         # Yahoo has the chart, so the window is empty or that request failed:
         # take the answer it gives now.
-        return fresh()
+        return func()
 
     return yf_retry(ask)

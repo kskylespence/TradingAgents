@@ -313,6 +313,7 @@ def test_global_news_empty_feed_for_a_past_window_is_unavailable(monkeypatch):
     class FakeSearch:
         def __init__(self, *a, **k):
             self.news = []
+            self.response = {"news": []}
 
     monkeypatch.setattr(ynews.yf, "Search", FakeSearch)
     out = ynews.get_global_news_yfinance("2025-05-09", look_back_days=7, limit=10)

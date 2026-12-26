@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 import yfinance as yf
 from dateutil.relativedelta import relativedelta
+from yfinance.data import YfData
 
 from tradingagents.dataflows.config import get_config
 from tradingagents.dataflows.date_window import coverage_gap, in_window
@@ -54,6 +55,21 @@ def _extract_article_data(article: dict) -> dict:
     }
 
 
+def _search(query: str, **options) -> yf.Search:
+    """Yahoo search's answer to ``query``.
+
+    yfinance keeps a search's answer for the life of the process, and would give
+    the same news days later, so it is made to forget it first. It also takes an
+    error it can parse for a search that found nothing, but an answer lists its
+    articles even when there are none.
+    """
+    YfData.cache_get.cache_clear()
+    search = yf.Search(query, **options)
+    if not search.news and "news" not in search.response:
+        raise VendorUnavailableError("Yahoo Finance search answered with an error")
+    return search
+
+
 def _search_news(canonical: str, limit: int) -> tuple[list, bool]:
     """Yahoo search's articles tagged with ``canonical``, and whether it knows the symbol.
 
@@ -61,7 +77,7 @@ def _search_news(canonical: str, limit: int) -> tuple[list, bool]:
     relevance-picked sample, and some are tagged loosely; only those tagged with
     the symbol are about it.
     """
-    search = yf_retry(lambda: yf.Search(canonical, news_count=limit))
+    search = yf_retry(lambda: _search(canonical, news_count=limit))
     if search is None:  # Yahoo answered "not found": its search is down
         return [], False
     tagged = [
@@ -165,13 +181,20 @@ def get_global_news_yfinance(
 
     in_window_news = []
     seen_titles = set()
+    failure = None
 
     for query in search_queries:
-        found = yf_retry(lambda q=query: yf.Search(
-            query=q,
-            news_count=limit,
-            enable_fuzzy_query=True,
-        ).news)
+        try:
+            found = yf_retry(lambda q=query: _search(
+                q,
+                news_count=limit,
+                enable_fuzzy_query=True,
+            ).news)
+        except VendorUnavailableError as exc:
+            if failure:  # Yahoo is down, and each search can take long to fail
+                break
+            failure = exc
+            continue
 
         for article in found or []:
             # Window first: the limit counts what the run may read, so an
@@ -187,6 +210,9 @@ def get_global_news_yfinance(
 
         if len(in_window_news) >= limit:
             break
+
+    if failure and not in_window_news:
+        raise failure
 
     news_str = _format_articles(in_window_news[:limit])
 

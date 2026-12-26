@@ -24,6 +24,27 @@ for the per-deploy cut workflow.
 
 ### Security
 
+## [0.7.1+hf.7] — 2026-12-25
+
+### Fixed
+
+- **A failed Yahoo statement, profile or news search is not repeated from
+  memory.** `yfinance` keeps Yahoo's answers in memory, failed ones
+  included, so these could stay unavailable after Yahoo had recovered. A
+  request that fails now clears them, as a failed price request has since
+  0.7.1+hf.6.
+- **Yahoo news is searched for anew each time.** A search that worked was
+  kept too, so a server that had been up for days could go on serving the
+  news of its first search.
+- **An error from Yahoo's news search is reported as an outage.**
+  `yfinance` takes an error it can parse for a search that found nothing,
+  so global news blamed the date window for it, and another configured
+  news source would not have been tried.
+- **One failed search no longer costs the whole global news report.** It
+  is made of several searches, and an error page for one of them discarded
+  what the others had found. It is now an outage only when none of them
+  found anything, and after a second failure no more are tried.
+
 ## [0.7.1+hf.6] — 2026-12-25
 
 ### Changed
