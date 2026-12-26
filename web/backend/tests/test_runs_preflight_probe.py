@@ -13,11 +13,9 @@ The probe contract:
   message, a no-op ``ping`` tool function, and ``tool_choice`` left at
   the default (``"auto"``) — that's the exact path that triggered the
   ``qwen3-coder:480b`` tool-call 500 in ollama/ollama#14542.
-* For reasoning models (``requires_reasoning_split`` capability OR
-  ``"thinking"`` in the model id), uses ``max_completion_tokens=200``
-  to give the model budget to emit a non-empty response. Non-reasoning
-  models get ``max_completion_tokens=1`` for the cheapest possible
-  probe.
+* Uses ``max_completion_tokens=200``, so a model that thinks first has
+  budget to answer, and takes thinking without an answer as alive: some
+  think past any small budget.
 * One try per model with the run's own read timeout; a read
   timeout is not retried. Quick and deep probe at the same time.
 * A 429 (Ollama Cloud's account usage limit) reports ``rate_limited``.
@@ -622,6 +620,33 @@ def test_probe_degraded_empty_response(runs_client, monkeypatch) -> None:
     assert calls == []
 
 
+@pytest.mark.parametrize("field", ["reasoning", "reasoning_content"])
+def test_a_model_still_thinking_when_the_budget_ends_is_healthy(runs_client, monkeypatch, field) -> None:
+    """Its thinking comes in a field of its own, with ``content`` left empty."""
+    client, calls = runs_client
+    _install_probe_fake(
+        monkeypatch,
+        responses={
+            "glm-5": {
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "", field: "The user"},
+                        "finish_reason": "length",
+                    }
+                ],
+            },
+            "kimi-k2.6": None,
+        },
+        models_listing=["glm-5", "kimi-k2.6"],
+    )
+
+    resp = _post(client, _build_body())
+
+    assert resp.status_code == 200, resp.text
+    assert len(calls) == 1
+
+
 def test_mixed_quick_healthy_deep_unhealthy(runs_client, monkeypatch) -> None:
     """quick_think healthy + deep_think 5xx → 400 lists ONLY the deep model."""
     client, calls = runs_client
@@ -1024,16 +1049,17 @@ def test_non_ollama_providers_skip_probe(runs_client, monkeypatch) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_probe_payload_includes_tools_and_reasoning_budget(
+def test_probe_payload_includes_tools_and_room_to_think(
     monkeypatch,
 ) -> None:
     """Direct probe call: payload must include the ``ping`` tool and a
-    reasoning-aware ``max_completion_tokens`` budget.
+    ``max_completion_tokens`` budget a model can think in.
 
     This is the contract that makes the probe actually catch
     ollama/ollama#14542 — without ``tools=[...]`` the default
     ``tool_choice="auto"`` never fires, and without a ``max_completion_tokens``
-    budget reasoning models like ``kimi-k2-thinking`` emit empty content.
+    budget a model that thinks first emits nothing: most do, and neither its
+    name nor the capability table says so.
     """
     monkeypatch.setenv("OLLAMA_BASE_URL", "https://ollama.com/v1")
     rec = _install_probe_fake(
@@ -1066,6 +1092,5 @@ def test_probe_payload_includes_tools_and_reasoning_budget(
         assert len(tools) == 1, "must include exactly one no-op tool"
         assert tools[0]["function"]["name"] == "ping"
 
-    # Reasoning model gets a real budget; non-reasoning gets the cheap probe.
-    assert glm.get("max_completion_tokens") == 1
+    assert glm.get("max_completion_tokens") == 200
     assert kimi.get("max_completion_tokens") == 200

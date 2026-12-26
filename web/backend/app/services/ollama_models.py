@@ -572,36 +572,18 @@ def _get_probe_lock(key: tuple[str, str]) -> asyncio.Lock:
 def _probe_payload(model_id: str) -> dict:
     """Build the chat/completions body that exercises the upstream path.
 
-    Reasoning models need a real ``max_completion_tokens`` budget — they
-    fail open with empty content otherwise, which the probe correctly
-    flags as ``degraded_empty_response`` but is wasteful when we can
-    just give them the budget. Detection is twofold:
-
-    1. The capability table flag ``requires_reasoning_split`` (set for
-       MiniMax M2.x family) — that's the authoritative signal.
-    2. A name-based ``"thinking"`` substring (covers kimi-k2-thinking
-       and any future ``*-thinking`` SKU not yet in the capabilities
-       table). Cheap, false-positive-tolerant.
+    200 tokens for every model, because most think before they answer and
+    emit nothing on a smaller budget. With one token, 26 of the 28 chat
+    models Ollama Cloud offered on 2026-12-26 were refused as dead.
 
     The ``tools=[...]`` block + default ``tool_choice="auto"`` is the
     payload shape that triggers the upstream tool-call 500 in
     ollama/ollama#14542. Removing it would defeat the probe.
     """
-    try:
-        from tradingagents.llm_clients.capabilities import get_capabilities
-
-        caps = get_capabilities(model_id)
-        is_reasoning = bool(getattr(caps, "requires_reasoning_split", False))
-    except Exception:  # noqa: BLE001 — capability lookup is best-effort
-        is_reasoning = False
-
-    if "thinking" in model_id.lower():
-        is_reasoning = True
-
     return {
         "model": model_id,
         "messages": [{"role": "user", "content": "ping"}],
-        "max_completion_tokens": 200 if is_reasoning else 1,
+        "max_completion_tokens": 200,
         "stream": False,
         "tools": [
             {
@@ -626,10 +608,11 @@ def _classify_completion(payload: dict) -> tuple[ProbeOutcome, str | None]:
     """Classify a 200 chat-completion as ``ok`` or ``degraded_empty_response``.
 
     "Degraded" means HTTP 200 (so the upstream thinks it succeeded) but
-    the assistant message is unusable: empty content, no tool calls,
-    and a non-``stop`` finish_reason (typically ``length``, occasionally
-    ``error``). That happens with reasoning models on a too-small token
-    budget or when the upstream returns a sentinel completion.
+    the assistant message is unusable: empty content, no tool calls, no
+    thinking, and a non-``stop`` finish_reason (typically ``length``,
+    occasionally ``error``). That happens when the upstream returns a
+    sentinel completion. A model still thinking when the budget ends is
+    alive; its thinking comes in ``reasoning`` or ``reasoning_content``.
     """
     choices = payload.get("choices") or []
     if not choices:
@@ -643,6 +626,7 @@ def _classify_completion(payload: dict) -> tuple[ProbeOutcome, str | None]:
     is_empty = (
         (not isinstance(content, str) or content == "")
         and not tool_calls
+        and not (message.get("reasoning") or message.get("reasoning_content"))
         and finish_reason != "stop"
     )
     if is_empty:

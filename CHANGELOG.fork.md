@@ -24,6 +24,18 @@ for the per-deploy cut workflow.
 
 ### Security
 
+## [0.7.1+hf.8] — 2026-12-26
+
+### Fixed
+
+- **Working Ollama Cloud models are no longer refused before a run.** The
+  pre-run check let a model write one token, unless its name or the
+  capability table marked it as one that thinks first. Nearly every model
+  now does, so the check saw an empty answer and refused 26 of the 28 chat
+  models on offer, with "not responding on Ollama Cloud". Every model now
+  gets 200 tokens, and one that is still thinking when they run out counts
+  as working.
+
 ## [0.7.1+hf.7] — 2026-12-25
 
 ### Fixed
