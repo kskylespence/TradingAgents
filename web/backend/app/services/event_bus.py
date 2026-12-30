@@ -276,7 +276,8 @@ async def subscribe(
 
         # --- Phase 2: live tail ------------------------------------- #
         while True:
-            if run_id in _closed:
+            # A run closes after its last event is queued: deliver that first.
+            if run_id in _closed and queue.empty():
                 return
 
             # Use a short timeout so ``close(run_id)`` is observed even

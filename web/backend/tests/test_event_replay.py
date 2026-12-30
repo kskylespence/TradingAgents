@@ -315,3 +315,21 @@ async def test_concurrent_publishers_serialize_seq(seeded_run) -> None:
         event_bus.subscribe(run_id, last_event_id=None), limit=n + 5
     )
     assert [e["seq"] for e in received] == list(range(1, n + 1))
+
+
+async def test_the_last_event_is_delivered_when_the_run_closes_at_once(seeded_run) -> None:
+    """The final event can arrive after a subscriber's replay and just before the
+    run closes. The stream ended without it, so the page waited on a reconnect."""
+    from app.services import event_bus
+
+    run_id = seeded_run
+    await event_bus.publish(run_id, _payload("message", content="replayed"))
+
+    gen = event_bus.subscribe(run_id)
+    assert (await anext(gen))["seq"] == 1
+    await event_bus.publish(run_id, _payload("message", content="queued"))
+    await event_bus.publish(run_id, _payload("run_completed"))
+    event_bus.close(run_id)
+
+    received = await _drain(gen)
+    assert [e["type"] for e in received] == ["message", "run_completed"]

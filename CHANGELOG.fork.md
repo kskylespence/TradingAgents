@@ -87,6 +87,9 @@ for the per-deploy cut workflow.
   quotes. A decision whose rating could not be read, and whose outcome is not
   settled yet, gives way to a later one for the same symbol and day that can be.
 - **A price target can no longer be "nan".**
+- **A run's live page gets the final event at once.** If the run closed just
+  after the page had caught up, the stream ended without it, and the page saw
+  the result only after it had reconnected.
 
 ## [0.7.1+hf.9] — 2026-12-29
 
