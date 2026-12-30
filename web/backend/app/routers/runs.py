@@ -58,7 +58,7 @@ from ..schemas import (
     RunValidationError,
     UnhealthyModel,
 )
-from ..services import event_bus, run_service
+from ..services import event_bus, market_check, run_service
 from ..services.run_access import (
     apply_admin_defaults_for_user,
     require_run_access,
@@ -127,9 +127,13 @@ async def _suggested_alternatives() -> list[str]:
 
 
 async def _validate_and_probe(body: RunRequest) -> None:
-    """Reject invalid AND unresponsive model selections BEFORE engine launch.
+    """Reject a run that cannot work BEFORE engine launch: an unknown symbol, or
+    an invalid or unresponsive model selection.
 
-    Two layers:
+    Three layers:
+
+    0. **Market data** — a symbol no price vendor knows is refused, before any
+       model is asked. See :mod:`app.services.market_check`.
 
     1. **Catalog validation** — same defense-in-depth logic that landed
        in Phase 1. Rejects stale form submissions / replayed POSTs that
@@ -145,6 +149,8 @@ async def _validate_and_probe(body: RunRequest) -> None:
        follow-up pass.
     """
     from tradingagents.providers import available_providers
+
+    await market_check.require_market_data(body.ticker, body.analysis_date)
 
     provider = body.llm_provider
     avail_keys = {p.key for p in available_providers()}

@@ -115,6 +115,17 @@ def _dummy_api_keys(monkeypatch):
         monkeypatch.setenv(env_var, os.environ.get(env_var) or "placeholder")
 
 
+@pytest.fixture(autouse=True)
+def _symbols_have_prices(monkeypatch):
+    """The check before a run finds prices, without asking a vendor.
+
+    Its own tests answer for the vendor themselves.
+    """
+    from app.services import market_check
+
+    monkeypatch.setattr(market_check, "route_to_vendor", lambda *args: "# Stock data")
+
+
 # --------------------------------------------------------------------------- #
 # Async DB fixtures (in-memory SQLite — the foundation smoke tests don't      #
 # need Postgres-specific behavior; downstream tasks can opt in to             #

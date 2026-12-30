@@ -11,7 +11,16 @@ from tradingagents.dataflows.symbols import crypto_base, normalize_symbol
 @pytest.mark.unit
 class TestNormalizeSymbol(unittest.TestCase):
     def test_plain_equities_unchanged(self):
-        for sym in ("AAPL", "MSFT", "TSM", "BRK.B", "0700.HK", "^GSPC", "GC=F"):
+        for sym in ("AAPL", "MSFT", "TSM", "BRK-B", "0700.HK", "^GSPC", "GC=F"):
+            self.assertEqual(normalize_symbol(sym), sym)
+
+    def test_us_share_classes_take_yahoos_dash(self):
+        """Written with a dot, as the exchanges do, Yahoo knows none of them."""
+        for typed, yahoo in (("BRK.B", "BRK-B"), ("brk.a", "BRK-A"), ("BF.B", "BF-B")):
+            self.assertEqual(normalize_symbol(typed), yahoo)
+
+    def test_one_letter_exchange_suffixes_keep_their_dot(self):
+        for sym in ("VOD.L", "7203.T", "BMW.F", "ABC.V"):
             self.assertEqual(normalize_symbol(sym), sym)
 
     def test_lowercases_are_upper(self):

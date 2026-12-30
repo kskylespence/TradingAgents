@@ -47,6 +47,7 @@ _LEAKY = ("3500000000000", "34.2", "260.1", "391000000000",
 
 def _yf(as_of_date, info=_INFO, today=_TODAY):
     with mock.patch.object(date_window, "get_current_date", return_value=today), \
+         mock.patch.object(yahoo_fundamentals, "_free_cash_flow", return_value=None), \
          mock.patch.object(yahoo_fundamentals, "yf_retry", lambda fn: info), \
          mock.patch.object(yahoo_market.yf, "Ticker"):
         return yahoo_fundamentals.get_fundamentals("AAPL", as_of_date)

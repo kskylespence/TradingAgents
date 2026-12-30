@@ -558,3 +558,15 @@ def test_the_trader_names_the_levels_it_did_not_give():
     for field in ("Entry Price", "Stop Loss", "Position Sizing"):
         assert field in rendered
     assert rendered.lower().count("not provided") == 3
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("written", ["nan", "NaN", "inf", "-Infinity", float("nan"), float("inf")])
+def test_a_price_that_is_not_a_number_is_left_out(written):
+    """Python reads "nan" as a float, which then printed as the price target."""
+    from tradingagents.agents.schemas import PortfolioDecision, render_pm_decision
+
+    decision = PortfolioDecision(rating="Hold", executive_summary="s", investment_thesis="t",
+                                 price_target=written)
+    assert decision.price_target is None
+    assert "nan" not in render_pm_decision(decision).lower()

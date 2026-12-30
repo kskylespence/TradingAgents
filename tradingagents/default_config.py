@@ -142,13 +142,18 @@ def build_default_config() -> dict:
         "global_news_article_limit": 10,      # max articles for global/macro news
         "global_news_lookback_days": 7,       # macro news lookback window
         # Search queries used by get_global_news for macro headlines. Extend or
-        # replace to broaden geographic / sector coverage.
+        # replace to broaden geographic / sector coverage. Keep each to one topic in
+        # a word or two: Yahoo looks for the whole phrase, and finds nothing for a
+        # string of keywords. Articles are taken from each query in turn.
         "global_news_queries": [
-            "Federal Reserve interest rates inflation",
-            "S&P 500 earnings GDP economic outlook",
-            "geopolitical risk trade war sanctions",
-            "ECB Bank of England BOJ central bank policy",
-            "oil commodities supply chain energy",
+            "Federal Reserve",
+            "inflation",
+            "Treasury yields",
+            "stock market",
+            "tariffs",
+            "geopolitical",
+            "oil prices",
+            "central bank",
         ],
         # Data vendor configuration
         # Category-level configuration (default for all tools in category).

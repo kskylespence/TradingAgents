@@ -1,13 +1,15 @@
+import time
 from typing import Annotated
 
 import yfinance as yf
+from yfinance.data import YfData
 
 from tradingagents.dataflows.date_window import (
     withhold_live_profile,
     withhold_undated_statements,
     withhold_undisclosed_trades,
 )
-from tradingagents.dataflows.errors import VendorUnavailableError
+from tradingagents.dataflows.errors import VendorError, VendorUnavailableError
 from tradingagents.dataflows.net import vendor_reachable
 from tradingagents.dataflows.symbols import normalize_symbol
 from tradingagents.dataflows.vendors.yahoo.common import (
@@ -18,6 +20,43 @@ from tradingagents.dataflows.vendors.yahoo.common import (
 
 # Quote currencies Yahoo gives in a minor unit, and the main unit of each.
 _MAIN_UNIT = {"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
+
+
+_CASH_FLOW_PARTS = ("trailingOperatingCashFlow", "trailingCapitalExpenditure")
+
+
+def _free_cash_flow(canonical: str) -> tuple[str, float, str] | None:
+    """(period end, operating cash flow minus capital expenditure, currency) over
+    the last twelve months, or None unless Yahoo's statement gives both parts.
+
+    Asked for directly: yfinance's own reader drops the currency, which is not
+    always the profile's (YPF reports in pesos there and in dollars here), and
+    gives the newest period however old it is.
+    """
+    now = int(time.time())
+
+    def ask():
+        return YfData().get(
+            f"{YAHOO_HOST}/ws/fundamentals-timeseries/v1/finance/timeseries/{canonical}",
+            params={"symbol": canonical, "type": ",".join(_CASH_FLOW_PARTS),
+                    "period1": now - 366 * 86400, "period2": now},
+            timeout=10,
+        ).json()["timeseries"]["result"]
+
+    try:
+        latest = {}
+        for series in yf_retry(ask) or []:
+            for name in _CASH_FLOW_PARTS:
+                reported = [value for value in series.get(name) or [] if value]
+                if reported:
+                    latest[name] = max(reported, key=lambda value: value["asOfDate"])
+        (operating, spent) = (latest[name] for name in _CASH_FLOW_PARTS)
+        if (operating["asOfDate"], operating["currencyCode"]) != (spent["asOfDate"], spent["currencyCode"]):
+            return None
+        value = operating["reportedValue"]["raw"] - abs(spent["reportedValue"]["raw"])  # given as a negative
+        return operating["asOfDate"], value, operating["currencyCode"]
+    except (VendorError, KeyError, TypeError):
+        return None     # one line of the report; the rest does not depend on it
 
 
 def get_fundamentals(
@@ -89,7 +128,9 @@ def get_fundamentals(
          else f"{debt_to_equity}% ({debt_to_equity / 100:.2f}x)"),
         ("Current Ratio", info.get("currentRatio")),
         ("Book Value", money("bookValue", main)),
-        ("Free Cash Flow", money("freeCashflow", reported)),
+        # After interest and debt payments, so not the figure "free cash flow"
+        # usually means: NVIDIA's reads 77 billion against 149 billion.
+        ("Levered Free Cash Flow (TTM, Yahoo's own estimate)", money("freeCashflow", reported)),
     ]
 
     lines = [f"{label}: {v}" for label, v in fields if v is not None]
@@ -100,6 +141,12 @@ def get_fundamentals(
     # agent might fabricate around.
     if not lines:
         raise_for_empty(ticker, canonical, "fundamental fields")
+
+    free_cash_flow = _free_cash_flow(canonical)
+    if free_cash_flow:
+        period, value, currency = free_cash_flow
+        lines.append(f"Free Cash Flow (TTM to {period}, operating cash flow minus capital expenditure): "
+                     f"{value:.0f} {currency}")
 
     return f"# Company Fundamentals for {canonical}\n\n" + "\n".join(lines)
 

@@ -155,3 +155,24 @@ def test_a_search_that_found_nothing_is_not_an_outage(yahoo):
     yahoo.failure = NOTHING_FOUND
 
     assert "Global Market News" not in news.get_global_news_yfinance(TODAY)
+
+
+@pytest.mark.unit
+def test_a_failed_quote_feed_is_covered_by_the_search(yahoo, monkeypatch):
+    """The search used when the feed is empty also answers when the feed is down."""
+    def down(self, count=10, tab="news", proxy=None):
+        raise ConnectionError("feed down")
+
+    monkeypatch.setattr(news.yf.Ticker, "get_news", down)
+    assert "Markets rise" in news.get_news_yfinance(yahoo.symbol, TODAY, TODAY)
+
+
+@pytest.mark.unit
+def test_a_failed_feed_and_a_failed_search_are_an_outage(yahoo, monkeypatch):
+    def down(self, count=10, tab="news", proxy=None):
+        raise ConnectionError("feed down")
+
+    monkeypatch.setattr(news.yf.Ticker, "get_news", down)
+    yahoo.failure = (502, "<html>Bad Gateway</html>")
+    with pytest.raises(VendorUnavailableError):
+        news.get_news_yfinance(yahoo.symbol, TODAY, TODAY)

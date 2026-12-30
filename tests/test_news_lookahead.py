@@ -418,3 +418,52 @@ def test_one_malformed_article_does_not_lose_the_feed(monkeypatch):
     _ticker_with([good, bad], monkeypatch)
     out = ynews.get_news_yfinance("ZS", "2026-09-20", "2026-09-23")
     assert "Kept" in out and "Also kept" in out
+
+
+def _searches(monkeypatch, answers, queries=None):
+    """Global news over ``answers``, a query's titles in Yahoo's order; the options each search got."""
+    from tradingagents.dataflows.config import set_config
+
+    set_config({"global_news_queries": list(queries or answers)})
+    asked = []
+
+    class FakeSearch:
+        def __init__(self, query, **options):
+            asked.append((query, options))
+            self.news = [{"title": t, "publisher": "P", "link": "l", "providerPublishTime": _epoch("2025-05-08")}
+                         for t in answers[query]]
+            self.response = {"news": self.news}
+
+    monkeypatch.setattr(ynews.yf, "Search", FakeSearch)
+    return asked
+
+
+@pytest.mark.unit
+def test_global_news_takes_each_topic_in_turn(monkeypatch):
+    """One busy topic does not use up the limit."""
+    asked = _searches(monkeypatch, {
+        "Federal Reserve": [f"FED {i}" for i in range(10)],
+        "oil prices": ["OIL 0", "FED 0", "OIL 1"],
+        "tariffs": ["TARIFF 0"],
+    })
+    out = ynews.get_global_news_yfinance("2025-05-09", look_back_days=7, limit=5)
+    titles = [line[4:].split(" (source")[0] for line in out.splitlines() if line.startswith("### ")]
+    assert titles == ["FED 0", "OIL 0", "TARIFF 0", "FED 1", "FED 2"]
+    assert [query for query, _ in asked] == ["Federal Reserve", "oil prices", "tariffs"]
+
+
+@pytest.mark.unit
+def test_global_news_does_not_ask_for_loose_matches(monkeypatch):
+    """Yahoo's fuzzy search answers a macro phrase with any article sharing a word of it."""
+    asked = _searches(monkeypatch, {"inflation": ["CPI"]})
+    ynews.get_global_news_yfinance("2025-05-09", look_back_days=7, limit=5)
+    assert not asked[0][1].get("enable_fuzzy_query")
+
+
+@pytest.mark.unit
+def test_the_default_global_news_queries_are_short_phrases():
+    """Without fuzzy matching Yahoo finds nothing for a string of keywords."""
+    from tradingagents.default_config import DEFAULT_CONFIG
+
+    queries = DEFAULT_CONFIG["global_news_queries"]
+    assert len(queries) >= 5 and all(len(q.split()) <= 2 for q in queries)

@@ -355,3 +355,247 @@ def test_a_figure_under_a_million_is_not_printed_as_zero(monkeypatch):
                         lambda url: TICKER_MAP if "company_tickers" in url else facts)
 
     assert _table(sec_edgar.get_income_statement("AAPL", "annual", "2026-03-01"))[1]["Revenue"] == ["-0.0250", "0.303"]
+
+
+_NET = "RevenuesNetOfInterestExpense"
+_CONTRACT = "RevenueFromContractWithCustomerExcludingAssessedTax"
+_FILED = "2026-10-30"
+
+
+def _income(monkeypatch, as_of="2026-12-01", **tags):
+    """The income statement to 2026-09-30 from ``tag=(USD millions, filed)``: (header text, row)."""
+    gaap = {tag: {"units": {"USD": [_fact("2026-09-30", value * 1e6, filed, form="10-Q", fp="Q3",
+                                          start="2026-07-01")]}}
+            for tag, (value, filed) in ({"NetIncomeLoss": (1, _FILED)} | tags).items()}
+    monkeypatch.setattr(sec_edgar, "_cached_json", lambda url, name: TICKER_MAP if "company_tickers" in url
+                        else {"facts": {"us-gaap": gaap}})
+    text, _, table = sec_edgar.get_income_statement("AAPL", "quarterly", as_of).partition("\n\n")
+    header, row = (line.split(",") for line in table.splitlines())
+    return text, dict(zip(header, row, strict=True))
+
+
+def _revenue(monkeypatch, **tags):
+    return _income(monkeypatch, **tags)[1].get("Revenue")
+
+
+@pytest.mark.unit
+def test_a_banks_revenue_is_its_total(monkeypatch):
+    """Banks and card companies tag fees as contract revenue, a small part of the total."""
+    assert _revenue(monkeypatch, **{_CONTRACT: (163, _FILED), _NET: (1385, _FILED)}) == "1385"
+    assert _revenue(monkeypatch, **{_CONTRACT: (2836, _FILED), "Revenues": (16344, _FILED)}) == "16344"
+    assert _revenue(monkeypatch, **{_NET: (50172, _FILED)}) == "50172"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("net", [557, 0.0621, -0.0548])
+def test_a_net_figure_far_below_revenue_is_not_revenue(monkeypatch, net):
+    """Lenders tag their margin after losses with it, and a chemicals maker its interest."""
+    assert _revenue(monkeypatch, **{_NET: (net, _FILED), "Revenues": (1968, _FILED)}) == "1968"
+    assert _revenue(monkeypatch, **{_NET: (net, _FILED), _CONTRACT: (1968, _FILED)}) == "1968"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("contract, total, expected", [
+    ((800, "2026-11-20"), (1000, "2026-10-30"), "800"),     # restated under the contract tag
+    ((1000, "2026-10-30"), (800, "2026-11-20"), "800"),     # restated under the total
+    ((150, "2026-11-20"), (960, "2026-10-30"), "960"),      # only the fee note was filed again
+    ((960, "2026-10-30"), (150, "2026-11-20"), "960"),
+    ((999, "2026-10-30"), (111, "2026-10-30"), "999"),
+])
+def test_a_restatement_counts_but_a_repeated_part_does_not(monkeypatch, contract, total, expected):
+    assert _revenue(monkeypatch, **{_CONTRACT: contract, "Revenues": total}) == expected
+
+
+@pytest.mark.unit
+def test_fees_alone_are_not_printed_as_a_banks_revenue(monkeypatch):
+    """M&T tags no total: its 1,657 of fees stood beside 2,851 of net income."""
+    bank = {"InterestIncomeExpenseNet": (6948, _FILED), "NoninterestIncome": (2742, _FILED)}
+    text, row = _income(monkeypatch, **bank, **{_CONTRACT: (1657, _FILED)})
+    assert row.get("Revenue", "") == "" and row["Net Income"] == "1"
+    assert "Revenue is left blank where this filer tags only its fees" in text
+    assert "Not tagged by this filer: Revenue" not in text
+    text, row = _income(monkeypatch, **bank, **{_CONTRACT: (1657, _FILED), "Revenues": (9690, _FILED)})
+    assert row["Revenue"] == "9690" and "left blank" not in text
+
+
+@pytest.mark.unit
+def test_a_total_after_loan_losses_is_still_a_total(monkeypatch):
+    """HDFC Bank's revenue is stated after its provisions, so it is well under the
+    sum of its interest and other income before them."""
+    _, row = _income(monkeypatch, InterestIncomeExpenseNet=(748839, _FILED), NoninterestIncome=(270574, _FILED),
+                     InterestIncomeExpenseAfterProvisionForLoanLoss=(621860, _FILED), Revenues=(892434, _FILED))
+    assert row["Revenue"] == "892434"
+
+
+def _in_units(*facts):
+    units = {}
+    for unit, end, value in facts:
+        units.setdefault(unit, []).append(
+            _fact(end, value, f"{int(end[:4]) + 1}-04-20", form="20-F", start=f"{end[:4]}-01-01"))
+    return {"units": units}
+
+
+@pytest.mark.unit
+def test_a_line_is_in_the_currency_of_its_newest_period(monkeypatch):
+    """Vipshop once filed in dollars and now files in yuan: 105.9 billion yuan was
+    printed as dollars, seven times too high."""
+    gaap = {
+        "Revenues": _in_units(("CNY", "2025-12-31", 105_919_546_000), ("CNY", "2024-12-31", 108_000_000_000),
+                              ("USD", "2012-12-31", 692_000_000)),
+        "NetIncomeLoss": _in_units(("USD", "2012-12-31", 9_000_000), ("CNY", "2025-12-31", 7_000_000_000)),
+        "EarningsPerShareDiluted": _in_units(("CNY/shares", "2025-12-31", 70.74), ("USD/shares", "2012-12-31", 0.1)),
+    }
+    monkeypatch.setattr(sec_edgar, "_cached_json", lambda url, name: TICKER_MAP if "company_tickers" in url
+                        else {"facts": {"us-gaap": gaap}})
+    table = sec_edgar.get_income_statement("AAPL", "annual", "2026-12-01").partition("\n\n")[2].splitlines()
+    assert table == ["Period,Revenue (CNY),Net Income (CNY),Diluted EPS (CNY/shares)",
+                     "2024-12-31,108000000000.00,,",
+                     "2025-12-31,105919546000.00,7000000000.00,70.74"]
+
+
+@pytest.mark.unit
+def test_a_filers_own_currency_counts_before_a_dollar_convenience_figure(monkeypatch):
+    """Futu and Vipshop state their latest year in US dollars too. On one line those
+    can be listed first or be the more numerous; across the report they are not."""
+    gaap = {
+        "Assets": _in_units(("HKD", "2025-12-31", 9.0), ("HKD", "2024-12-31", 8.0), ("USD", "2025-12-31", 1.0)),
+        "Revenues": _in_units(("HKD", "2025-12-31", 7.0), ("HKD", "2024-12-31", 6.0), ("USD", "2025-12-31", 0.9)),
+        "EarningsPerShareDiluted": _in_units(
+            ("USD/shares", "2025-12-31", 1.29), ("USD/shares", "2023-12-31", 0.49), ("USD/shares", "2022-12-31", 0.33),
+            ("HKD/shares", "2025-12-31", 10.03), ("HKD/shares", "2024-12-31", 4.91)),
+    }
+    values, unit = sec_edgar._as_of(gaap, ("EarningsPerShareDiluted",), "2026-12-01", ((300, 400),))
+    assert list(values.values()) == [4.91, 10.03] and unit == "HKD/shares"
+
+
+@pytest.mark.unit
+def test_one_year_in_another_currency_does_not_empty_the_line(monkeypatch):
+    """CNFinance tags its earnings per share as dollars from 2024 on, by mistake;
+    the eight years before it are in yuan like the rest of its report."""
+    gaap = {
+        "NetIncomeLoss": _in_units(("CNY", "2025-12-31", 5.0), ("CNY", "2024-12-31", 4.0)),
+        "EarningsPerShareDiluted": _in_units(("USD/shares", "2025-12-31", 0.03), ("CNY/shares", "2023-12-31", 0.09)),
+    }
+    values, unit = sec_edgar._as_of(gaap, ("EarningsPerShareDiluted",), "2026-12-01", ((300, 400),))
+    assert list(values.values()) == [0.09] and unit == "CNY/shares"
+
+
+@pytest.mark.unit
+def test_the_next_tag_serves_a_period_the_first_has_only_in_another_currency(monkeypatch):
+    gaap = {
+        "StockholdersEquity": _in_units(("CNY", "2025-12-31", 90.0), ("CNY", "2024-12-31", 80.0),
+                                        ("USD", "2013-12-31", 243.0)),
+        "WithMinority": _in_units(("CNY", "2013-12-31", 1472.0)),
+    }
+    values, unit = sec_edgar._as_of(gaap, ("StockholdersEquity", "WithMinority"), "2026-12-01", ((300, 400),))
+    assert list(values.values()) == [1472.0, 80.0, 90.0] and unit == "CNY"
+
+
+@pytest.mark.unit
+def test_a_figure_filed_again_later_in_another_currency_is_out_of_date(monkeypatch):
+    """JOYY's 2018 profit became a loss when it restated in yuan; it files in dollars
+    now, and the dollar figure from before the restatement was printed."""
+    old = _in_units(("USD", "2018-12-31", 384.0), ("USD", "2025-12-31", 20.0), ("USD", "2024-12-31", 10.0))
+    old["units"]["CNY"] = [_fact("2018-12-31", -1254.0, "2021-04-28", form="20-F", start="2018-01-01")]
+    values, unit = sec_edgar._as_of({"OperatingIncomeLoss": old}, ("OperatingIncomeLoss",), "2026-12-01", ((300, 400),))
+    assert list(values.values()) == [10.0, 20.0] and unit == "USD"
+
+
+@pytest.mark.unit
+def test_an_amount_filed_as_earnings_per_share_is_not_one(monkeypatch):
+    """Fifth Third once tagged its net income as earnings per share too."""
+    gaap = {"EarningsPerShareDiluted": _in_units(("USD", "2025-12-31", 955e6), ("USD/shares", "2025-12-31", 0.40))}
+    values, _ = sec_edgar._as_of(gaap, ("EarningsPerShareDiluted",), "2026-12-01", ((300, 400),))
+    assert list(values.values()) == [0.40]
+
+
+@pytest.mark.unit
+def test_an_odd_unit_is_not_taken_for_another_currency(monkeypatch):
+    """Some US filers tagged early earnings per share as "shares" or "segment"."""
+    gaap = {"EarningsPerShareDiluted": _in_units(("shares", "2025-12-31", 3.0), ("USD/shares", "2024-12-31", 2.0),
+                                                 ("shares/USD", "2023-12-31", 1.0))}
+    values, unit = sec_edgar._as_of(gaap, ("EarningsPerShareDiluted",), "2026-12-01", ((300, 400),))
+    assert list(values.values()) == [1.0, 2.0, 3.0] and unit == "USD/shares"
+
+
+@pytest.mark.unit
+def test_a_second_figure_for_the_same_revenue_is_named(monkeypatch):
+    """Williams' contract note is before eliminations; its statement says 11,950."""
+    text, row = _income(monkeypatch, **{_CONTRACT: (14899, _FILED), "Revenues": (11950, _FILED)})
+    assert row["Revenue"] == "14899"
+    assert "# The same filing also gives Revenue as 11950 for 2026-09-30: it may be" in text
+    assert "also gives" not in _income(monkeypatch, **{_CONTRACT: (100, _FILED), "Revenues": (100, _FILED)})[0]
+
+
+@pytest.mark.unit
+def test_a_class_share_is_found_however_it_is_written(monkeypatch):
+    table = {"0": {"cik_str": 1067983, "ticker": "BRK-B", "title": "Berkshire"}}
+    monkeypatch.setattr(sec_edgar, "_fetch_json", lambda url: table)
+    assert sec_edgar.cik_for("BRK.B") == sec_edgar.cik_for("brk-b") == "0001067983"
+
+
+def _filed_until(monkeypatch, filed, form="10-Q", fp="Q3", today="2026-12-29", extra=()):
+    from tradingagents.dataflows import date_window
+
+    gaap = {"Assets": {"units": {"USD": [_fact("2025-09-30", 5e9, filed, form=form, fp=fp), *extra]}}}
+    monkeypatch.setattr(sec_edgar, "_cached_json", lambda url, name: TICKER_MAP if "company_tickers" in url
+                        else {"facts": {"us-gaap": gaap}})
+    monkeypatch.setattr(date_window, "get_current_date", lambda: today)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("filed, form, fp", [
+    ("2026-02-20", "10-K", "FY"),
+    ("2026-08-03", "10-Q", "Q2"),       # the third quarter's was due by mid-November
+])
+def test_a_feed_missing_recent_filings_leaves_a_run_for_today_to_the_next_vendor(monkeypatch, filed, form, fp):
+    """SEC's data feed stopped at February for Citigroup, which has filed three
+    quarters since; the old quarter would have read as the newest."""
+    _filed_until(monkeypatch, filed, form, fp)
+    with pytest.raises(NoMarketDataError, match=f"nothing filed since {filed}"):
+        sec_edgar.get_balance_sheet("AAPL", "quarterly", "2026-12-29")
+
+
+@pytest.mark.unit
+def test_a_past_run_reads_such_a_feed_with_a_warning(monkeypatch):
+    """No other vendor serves a past run, so the figures stay, marked as old."""
+    _filed_until(monkeypatch, "2026-02-20", "10-K", "FY")
+    out = sec_edgar.get_balance_sheet("AAPL", "quarterly", "2026-12-01")
+    assert "5000" in out and "nothing filed since 2026-02-20" in out
+
+
+@pytest.mark.unit
+def test_a_third_quarter_is_known_by_its_nine_months_too(monkeypatch):
+    """Filers mislabel it: NXP's was filed as its second quarter."""
+    nine_months = _fact("2026-06-30", 1.0, "2026-08-10", form="10-Q", fp="Q2", start="2025-10-01")
+    _filed_until(monkeypatch, "2026-08-10", "10-Q", "Q2", extra=[nine_months])
+    assert "nothing filed since" not in sec_edgar.get_balance_sheet("AAPL", "quarterly", "2026-12-29")
+
+
+@pytest.mark.unit
+def test_an_earlier_years_nine_months_do_not_make_a_third_quarter(monkeypatch):
+    """Simmons First's first-quarter report carried one, and hid a missing report."""
+    earlier = _fact("2025-12-31", 1.0, "2026-08-10", form="10-Q", fp="Q1", start="2025-04-01")
+    _filed_until(monkeypatch, "2026-08-10", "10-Q", "Q1", extra=[earlier])
+    assert "nothing filed since" in sec_edgar.get_balance_sheet("AAPL", "quarterly", "2026-12-15")
+
+
+@pytest.mark.unit
+def test_other_filings_do_not_hide_a_missing_report(monkeypatch):
+    proxy = _fact("2025-12-31", 1.0, "2026-12-20", form="DEF 14A")
+    _filed_until(monkeypatch, "2026-02-20", "10-K", "FY", extra=[proxy])
+    with pytest.raises(NoMarketDataError, match="nothing filed since 2026-02-20"):
+        sec_edgar.get_balance_sheet("AAPL", "quarterly", "2026-12-29")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("filed, form, fp, extra", [
+    ("2026-10-28", "10-Q", "Q3", ()),
+    ("2026-08-10", "10-Q", "Q3", ()),       # the annual report is due later than a quarter's
+    ("2026-02-20", "20-F", "FY", ()),       # a foreign filer reports once a year
+    ("2026-03-20", "20-F", "FY", [_fact("2026-06-30", 1.0, "2026-07-25", form="6-K")]),
+])
+def test_a_feed_in_step_with_the_filers_calendar_is_served_as_is(monkeypatch, filed, form, fp, extra):
+    _filed_until(monkeypatch, filed, form, fp, extra=extra)
+    out = sec_edgar.get_balance_sheet("AAPL", "annual" if form == "20-F" else "quarterly", "2026-12-29")
+    assert "nothing filed since" not in out

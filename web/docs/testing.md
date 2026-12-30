@@ -411,8 +411,11 @@ Run with:
 
 ```bash
 cd web/frontend
-npx playwright test
+OPENAI_API_KEY=dummy npx playwright test
 ```
+
+The key is never used, but without a configured provider the form has no
+model to offer and the lifecycle test fails.
 
 Single worker (`workers: 1`, `fullyParallel: false`) because the
 backend has one `GLOBAL_RUN_LOCK` and serialised runs are the v1

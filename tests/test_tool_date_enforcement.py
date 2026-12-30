@@ -199,6 +199,6 @@ def test_propagate_rejects_a_non_canonical_date(bad):
 def test_propagate_rejects_a_future_date(monkeypatch):
     import tradingagents.graph.trading_graph as tg
 
-    monkeypatch.setattr(tg, "get_current_date", lambda: "2026-09-10")
+    monkeypatch.setattr(tg, "latest_run_date", lambda: "2026-09-10")
     with pytest.raises(ValueError, match="future"):
         object.__new__(tg.TradingAgentsGraph).propagate("AAPL", "2026-09-11")

@@ -24,6 +24,70 @@ for the per-deploy cut workflow.
 
 ### Security
 
+## [0.7.1+hf.10] — 2026-12-29
+
+### Added
+
+- **A run is refused when nobody has a price for the symbol.** A mistyped or
+  delisted ticker ran to the end and got a report and a rating, at the full
+  cost of a run. One price lookup now comes first, and the form says "No
+  market data for this symbol". A price vendor that is down or slow does not
+  stop a run. A date in the future is refused there too.
+- **US class shares can be written with a dot:** `BRK.B` is read as `BRK-B`,
+  for prices and for SEC filings.
+
+### Changed
+
+- **"Today" is the US market's date, on the server and in the form.** The
+  server runs on UTC, so from 7 pm in New York (8 pm in summer) a run for that
+  day counted as a past one, and the company profile, insider trades,
+  prediction markets and Yahoo's statements were withheld from it. The form
+  now offers New York's date, and moves on with it.
+- **Global news is about the economy.** Yahoo was asked for loose matches to
+  long strings of keywords and gave mostly single-company stories. It is now
+  asked for eight short topics, and an article is taken from each in turn. A
+  `global_news_queries` setting of your own needs short phrases too.
+- **The agents are told that missing data is no argument.** With no usable
+  data on the instrument, the two managers are told to rate it Hold and say so.
+- **Yahoo's free cash flow is labelled "Levered".** It is after interest and
+  debt payments. The usual figure, operating cash flow minus capital
+  expenditure, is now given beside it: 149 billion for NVIDIA, not 77.
+
+### Fixed
+
+- **Bank and card company revenue is the total, where the filer gives one.** It
+  was missing for JPMorgan, Wells Fargo, Morgan Stanley and Goldman Sachs, and
+  only the fees for SoFi, American Express, Capital One and Ally. Where a bank
+  tags only its fees (M&T, Huntington, Zions) the cell is now blank and the
+  table says why. A second revenue figure in the same filing is named.
+- **A statement line is in one currency, and says which.** For five Chinese
+  companies that once filed in dollars, yuan amounts were labelled as dollars:
+  Vipshop's revenue read seven times too high.
+  Where a company adds dollar figures for its latest year, its own currency
+  is used. A figure filed again later in another currency is left out as out of
+  date.
+- **A gap in SEC's data feed no longer passes for the latest quarter.** The
+  feed can stop for one company while it goes on filing: Citigroup's ended ten
+  months ago. A run for today then uses the next vendor, and a past run is
+  told that these may not be the latest figures.
+- **An average is not given before its window is full.** A stock with 60 days
+  of prices showed a "200-day" average of those 60. It now reads "N/A (needs
+  200 sessions, has 60)", and so for every indicator. A run dated more than
+  three years back gets five years of prices before its own date.
+- **A price row without a close is left out and named,** and the indicators no
+  longer call that day a holiday.
+- **An evening's prices are not kept all night.** On the server, prices fetched
+  after 7 pm in New York were reused until the next midnight UTC, with a
+  missing last row if Yahoo was late with it.
+- **The Money Flow Index is on its usual scale of 0 to 100.** It was printed as
+  a fraction beside advice that under 20 is oversold.
+- **Company news is searched for when Yahoo's news feed fails,** not only when
+  the feed is empty.
+- **The memory log keeps one entry per decision,** whatever text a decision
+  quotes. A decision whose rating could not be read, and whose outcome is not
+  settled yet, gives way to a later one for the same symbol and day that can be.
+- **A price target can no longer be "nan".**
+
 ## [0.7.1+hf.9] — 2026-12-29
 
 ### Fixed
@@ -1415,7 +1479,8 @@ handful of upstream-PR backports that hadn't yet shipped in upstream
   Dockerfile ordering is fixed and the auto-discovery loader tolerates
   partial imports during boot.
 
-[Unreleased]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.9...HEAD
+[Unreleased]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.10...HEAD
+[0.7.1+hf.10]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.9...v0.7.1-hf.10
 [0.7.1+hf.9]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.8...v0.7.1-hf.9
 [0.7.1+hf.8]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.7...v0.7.1-hf.8
 [0.7.1+hf.7]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.6...v0.7.1-hf.7

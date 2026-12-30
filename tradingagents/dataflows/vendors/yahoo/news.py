@@ -1,7 +1,9 @@
 """yfinance-based news data fetching functions."""
 
 import contextlib
+import logging
 from datetime import UTC, datetime
+from itertools import zip_longest
 
 import yfinance as yf
 from dateutil.relativedelta import relativedelta
@@ -12,6 +14,8 @@ from tradingagents.dataflows.date_window import coverage_gap, in_window
 from tradingagents.dataflows.errors import VendorUnavailableError
 from tradingagents.dataflows.symbols import normalize_symbol
 from tradingagents.dataflows.vendors.yahoo.common import yf_retry
+
+logger = logging.getLogger(__name__)
 
 
 def _extract_article_data(article: dict) -> dict:
@@ -107,7 +111,7 @@ def get_news_yfinance(
 ) -> str:
     """News about ``ticker`` published in the window, from Yahoo Finance.
 
-    The symbol's quote feed comes first. When it is empty, Yahoo search serves
+    The symbol's quote feed comes first. When it is empty or fails, Yahoo search serves
     the articles tagged with the symbol; when it has none, or neither answers,
     Yahoo news is unavailable, which is not an absence of news, and a configured
     next vendor is tried. Search results are a sample, so finding none in the
@@ -120,14 +124,18 @@ def get_news_yfinance(
     canonical = normalize_symbol(ticker)
     resolved = "" if canonical == ticker else f" (resolved to {canonical})"
     subject = f"news for {ticker}{resolved}"
-    feed = yf_retry(lambda: yf.Ticker(canonical).get_news(count=article_limit)) or []
+    try:
+        feed = yf_retry(lambda: yf.Ticker(canonical).get_news(count=article_limit)) or []
+    except VendorUnavailableError as exc:
+        logger.warning("%s: Yahoo's news feed failed (%s); searching instead", canonical, exc)
+        feed = []
     articles = [_extract_article_data(a) for a in feed]
     if not feed:
         found, answered = _search_news(canonical, article_limit)
         if not answered:
             raise VendorUnavailableError(f"Yahoo Finance returned no news response for {canonical}")
         if not found:
-            # With the quote feed empty, no tagged article says nothing about the
+            # Without the quote feed, no tagged article says nothing about the
             # company's news (Yahoo tags no article with most non-US listings).
             raise VendorUnavailableError(f"Yahoo Finance has no news articles tagged {canonical}")
         articles = [_extract_article_data(a) for a in found]
@@ -179,37 +187,34 @@ def get_global_news_yfinance(
     start_dt = curr_dt - relativedelta(days=look_back_days)
     start_date = start_dt.strftime("%Y-%m-%d")
 
-    in_window_news = []
-    seen_titles = set()
+    found_by_query = []
     failure = None
 
     for query in search_queries:
         try:
-            found = yf_retry(lambda q=query: _search(
-                q,
-                news_count=limit,
-                enable_fuzzy_query=True,
-            ).news)
+            # Exact matching: a fuzzy search answers with articles sharing any
+            # one word of the phrase, most of them about a single company.
+            found = yf_retry(lambda q=query: _search(q, news_count=limit).news)
         except VendorUnavailableError as exc:
             if failure:  # Yahoo is down, and each search can take long to fail
                 break
             failure = exc
             continue
 
-        for article in found or []:
-            # Window first: the limit counts what the run may read, so an
-            # out-of-window article must not spend the budget or cut the
-            # remaining searches short (#1356). Flat articles are filtered
-            # on the same rule, so none can leak future news (#1007).
-            data = _extract_article_data(article)
-            if not in_window(data["pub_date"], start_dt, curr_dt):
-                continue
-            if data["title"] and data["title"] not in seen_titles:
-                seen_titles.add(data["title"])
-                in_window_news.append(data)
+        # Window first: the limit counts what the run may read, so an
+        # out-of-window article must not spend the budget (#1356). Flat articles
+        # are filtered on the same rule, so none can leak future news (#1007).
+        articles = [_extract_article_data(article) for article in found or []]
+        found_by_query.append([a for a in articles if in_window(a["pub_date"], start_dt, curr_dt)])
 
-        if len(in_window_news) >= limit:
-            break
+    # Each query in turn gives its next article, so a busy topic cannot use up
+    # the limit before the others are heard.
+    in_window_news = {}
+    for turn in zip_longest(*found_by_query):
+        for data in turn:
+            if data:
+                in_window_news.setdefault(data["title"], data)
+    in_window_news = list(in_window_news.values())
 
     if failure and not in_window_news:
         raise failure
@@ -219,7 +224,7 @@ def get_global_news_yfinance(
     # Nothing fell inside the window -> say so rather than return an
     # empty-bodied report (#993).
     if not news_str:
-        # Results merge several fuzzy searches, so their timestamps prove no
+        # Results merge several searches, so their timestamps prove no
         # continuous coverage; judge the window against the present only.
         gap = coverage_gap((), start_date, as_of_date, "Yahoo Finance global news", "market news")
         return gap or f"No global news found between {start_date} and {as_of_date}"

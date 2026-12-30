@@ -85,3 +85,37 @@ def test_a_report_that_was_never_produced_says_so(module, factory):
     prompt = " ".join(seen)
     assert "not part of this run" in prompt or "not available" in prompt, prompt[:400]
     assert "RSI 61" in prompt  # the report that does exist is still passed through
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("module, factory, rates", [
+    ("tradingagents.agents.researchers.bull_researcher", "create_bull_researcher", False),
+    ("tradingagents.agents.researchers.bear_researcher", "create_bear_researcher", False),
+    ("tradingagents.agents.managers.research_manager", "create_research_manager", True),
+    ("tradingagents.agents.managers.portfolio_manager", "create_portfolio_manager", True),
+])
+def test_missing_data_is_not_to_be_argued_from(module, factory, rates):
+    """A symbol no vendor knows was argued into a Sell: "no data" became a risk."""
+    from langchain_core.messages import AIMessage
+
+    prompts = []
+
+    class FakeLLM:
+        def with_structured_output(self, *args, **kwargs):
+            raise NotImplementedError
+
+        def invoke(self, prompt, *args, **kwargs):
+            prompts.append(prompt)
+            return AIMessage(content="Rating: Hold")
+
+    debate = {"history": "", "bull_history": "", "bear_history": "", "current_response": "", "count": 0}
+    risk = {"history": "", "aggressive_history": "", "conservative_history": "", "neutral_history": "",
+            "current_aggressive_response": "", "current_conservative_response": "",
+            "current_neutral_response": "", "count": 0}
+    getattr(importlib.import_module(module), factory)(FakeLLM())({
+        "company_of_interest": "ZZZZ", "trade_date": "2026-12-29", "investment_debate_state": debate,
+        "risk_debate_state": risk, "investment_plan": "", "trader_investment_plan": "",
+        "market_report": "", "sentiment_report": "", "news_report": "", "fundamentals_report": ""})
+    text = str(prompts[0])
+    assert "Missing or unavailable data is not evidence for or against" in text
+    assert ("If there is no usable data on the instrument, rate it Hold and say so" in text) is rates

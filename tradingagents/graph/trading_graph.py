@@ -16,7 +16,7 @@ import tradingagents
 from tradingagents.agents.context import build_instrument_context, resolve_instrument_identity
 from tradingagents.agents.rating import run_rating
 from tradingagents.dataflows.config import run_config, run_config_context, set_config
-from tradingagents.dataflows.date_window import get_current_date, is_historical
+from tradingagents.dataflows.date_window import is_historical, latest_run_date
 from tradingagents.dataflows.symbols import safe_ticker_component
 from tradingagents.default_config import DEFAULT_CONFIG
 from tradingagents.llm_clients import create_tier_client, tier_provider
@@ -41,7 +41,7 @@ def _validate_trade_date(trade_date) -> str:
         canonical = False
     if not canonical:
         raise ValueError(f"trade_date must be a date in YYYY-MM-DD format, got {trade_date!r}")
-    if value > get_current_date():
+    if value > latest_run_date():
         raise ValueError(f"trade_date cannot be in the future: {value}")
     return value
 

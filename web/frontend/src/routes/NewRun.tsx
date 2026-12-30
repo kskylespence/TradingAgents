@@ -45,6 +45,7 @@ import { useUserDefaults } from "@/hooks/useUserDefaults";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { api, ApiError } from "@/lib/api";
 import { inferAssetType } from "@/lib/assetType";
+import { marketToday } from "@/lib/marketDate";
 import type {
   AnalystKey,
   AnthropicEffort,
@@ -68,14 +69,6 @@ const ANTHROPIC_EFFORTS: AnthropicEffort[] = ["low", "medium", "high"];
 const GOOGLE_LEVELS: GoogleThinkingLevel[] = ["high", "minimal"];
 
 const CUSTOM_MODEL_SENTINEL = "__custom__";
-
-function todayLocalISODate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 interface RunCreatedResponse {
   run_id: string;
@@ -112,7 +105,11 @@ export default function NewRun() {
   // We debounce the ticker before deriving asset_type so we don't burn
   // queries on every keystroke (the analyst catalog is keyed by it).
   const [debouncedTicker, setDebouncedTicker] = useState("");
-  const [analysisDate, setAnalysisDate] = useState(todayLocalISODate());
+  // Null until the user picks a day: the form then follows the market's day,
+  // also on a page left open overnight.
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const today = marketToday();
+  const analysisDate = pickedDate ?? today;
   const [selectedAnalysts, setSelectedAnalysts] = useState<Set<AnalystKey>>(
     new Set(),
   );
@@ -356,13 +353,13 @@ export default function NewRun() {
   });
 
   // --- Validation + submit ------------------------------------------------ //
-  function validate(): string | null {
+  function validate(analysisDate: string): string | null {
     const trimmedTicker = ticker.trim();
     if (!trimmedTicker) return "Ticker is required.";
     if (!analysisDate) return "Analysis date is required.";
     // Compare as YYYY-MM-DD strings — lexicographic ordering matches calendar
     // ordering and avoids cross-timezone Date() footguns.
-    if (analysisDate > todayLocalISODate()) {
+    if (analysisDate > marketToday()) {
       return "Analysis date can't be in the future.";
     }
     if (selectedAnalysts.size === 0) {
@@ -384,7 +381,7 @@ export default function NewRun() {
     return null;
   }
 
-  function buildRequest(): RunRequest {
+  function buildRequest(analysisDate: string): RunRequest {
     const body: RunRequest = {
       ticker: ticker.trim(),
       analysis_date: analysisDate,
@@ -406,10 +403,12 @@ export default function NewRun() {
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const err = validate();
+    // The day it is now, not when the form last drew itself.
+    const day = pickedDate ?? marketToday();
+    const err = validate(day);
     setValidationError(err);
     if (err) return;
-    mutation.mutate(buildRequest());
+    mutation.mutate(buildRequest(day));
   }
 
   // --- Render helpers ----------------------------------------------------- //
@@ -423,7 +422,6 @@ export default function NewRun() {
   }
 
   const isSubmitting = mutation.isPending;
-  const todayStr = todayLocalISODate();
 
   return (
     <div className="container max-w-3xl py-8">
@@ -474,11 +472,14 @@ export default function NewRun() {
                   // card on phones.
                   className="block min-w-0 appearance-none"
                   required
-                  max={todayStr}
+                  max={today}
                   value={analysisDate}
-                  onChange={(e) => setAnalysisDate(e.target.value)}
+                  onChange={(e) => setPickedDate(e.target.value)}
                 />
               </FormControl>
+              <FormDescription>
+                Today is the US market&apos;s date (New York time).
+              </FormDescription>
             </FormItem>
 
             {/* 3. Analysts */}

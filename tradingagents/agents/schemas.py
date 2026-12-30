@@ -18,6 +18,7 @@ so that:
 
 from __future__ import annotations
 
+import math
 from enum import StrEnum
 from typing import Literal
 
@@ -46,6 +47,8 @@ def _coerce_optional_float(value):
     validation, and discard the whole decision, losing every field the model got
     right along with the price.
     """
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
     if not isinstance(value, str):
         return value
     text = value.strip()
@@ -53,9 +56,10 @@ def _coerce_optional_float(value):
         return None
     cleaned = text.replace(",", "").lstrip("$€£¥").strip()
     try:
-        return float(cleaned)
+        number = float(cleaned)
     except ValueError:
         return None
+    return number if math.isfinite(number) else None    # float() reads "nan" and "inf"
 
 
 # ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import pandas as pd
 import yfinance as yf
 
 from tradingagents.dataflows.config import get_config
+from tradingagents.dataflows.date_window import MARKET_TZ
 from tradingagents.dataflows.errors import NoMarketDataError
 from tradingagents.dataflows.files import replace_file
 from tradingagents.dataflows.symbols import normalize_symbol, safe_ticker_component
@@ -22,6 +23,25 @@ MAX_OHLCV_STALE_DAYS = 10
 # up today's close soon after it publishes, long enough that a day with no bar
 # at all (weekend, holiday) cannot trigger a download on every call.
 OHLCV_CACHE_TTL_SECONDS = 900
+
+# How many years of prices a download holds behind the day it is for.
+HISTORY_YEARS = 5
+
+# The sessions each indicator needs before its value is what its name says; the
+# library computes one from whatever is there, a "200-day" average of 60 days too.
+SESSIONS_NEEDED = {
+    "close_10_ema": 10, "close_50_sma": 50, "close_200_sma": 200,
+    "boll": 20, "boll_ub": 20, "boll_lb": 20,
+    "macd": 26, "macds": 34, "macdh": 34,       # 26-day average, then 9 days of its signal
+    "rsi": 15, "atr": 15, "mfi": 15,            # 14 changes from one session to the next
+    "vwma": 14,
+}
+
+
+def too_few_sessions(indicator: str, sessions: int) -> str | None:
+    """What to print for ``indicator`` after ``sessions`` sessions, or None once it has enough."""
+    needed = SESSIONS_NEEDED.get(indicator, 0)
+    return f"N/A (needs {needed} sessions, has {sessions})" if sessions < needed else None
 
 
 def _ensure_date_column(data: pd.DataFrame) -> pd.DataFrame:
@@ -147,15 +167,16 @@ def _cache_is_fresh(data_file, as_of_dt, now) -> bool:
     """Whether the symbol's cached download can serve this request.
 
     The file holds the download made on the day it was written, so it serves
-    only that day. A current-day request also refetches once the file is older
-    than the TTL: Yahoo publishes a partial daily candle during market hours,
+    only that day. If the requested day was not yet over in New York when it was
+    written, it also expires after the TTL: Yahoo publishes a partial daily candle during market hours,
     whose ``Close`` is not the closing price, and row inspection cannot tell it
     from a final one (#1150).
     """
     written = pd.Timestamp.fromtimestamp(os.path.getmtime(data_file))
     if written.date() != now.date():
         return False
-    return as_of_dt.date() < now.date() or (now - written).total_seconds() <= OHLCV_CACHE_TTL_SECONDS
+    day_over = pd.Timestamp.fromtimestamp(os.path.getmtime(data_file), tz=MARKET_TZ).date() > as_of_dt.date()
+    return day_over or (now - written).total_seconds() <= OHLCV_CACHE_TTL_SECONDS
 
 
 def load_ohlcv(symbol: str, as_of_date: str, fill_gaps: bool = True) -> pd.DataFrame:
@@ -163,7 +184,9 @@ def load_ohlcv(symbol: str, as_of_date: str, fill_gaps: bool = True) -> pd.DataF
 
     Downloads 5 years of data up to today and caches per symbol. On
     subsequent calls the cache is reused. Rows after as_of_date are
-    filtered out so backtests never see future prices.
+    filtered out so backtests never see future prices. A date so old that
+    this download holds under two years before it gets one of its own, reaching
+    back 5 years from that date.
 
     ``fill_gaps`` carries prices forward over gaps so indicators compute on a
     continuous series. Pass ``False`` to read the values as the vendor reported
@@ -178,19 +201,25 @@ def load_ohlcv(symbol: str, as_of_date: str, fill_gaps: bool = True) -> pd.DataF
     config = get_config()
     as_of_dt = pd.to_datetime(as_of_date).normalize()
 
-    # One cache file per symbol, holding the latest 5y-to-today download.
+    # One cache file per symbol, holding the latest 5y-to-today download, plus one
+    # for each year of old dates asked for.
     now = pd.Timestamp.today()
-    start_date = now - pd.DateOffset(years=5)
+    start_date = now - pd.DateOffset(years=HISTORY_YEARS)
+    suffix = ""
+    if as_of_dt < start_date + pd.DateOffset(years=2):
+        start_date = pd.Timestamp(year=as_of_dt.year - HISTORY_YEARS, month=1, day=1)
+        suffix = f"-from-{start_date.year}"
     start_str = start_date.strftime("%Y-%m-%d")
     # yfinance ``end`` is EXCLUSIVE; request tomorrow so today's row is included
-    # when as_of_date is the current day (#986). Look-ahead is still prevented by
+    # when as_of_date is the current day (#986), or the day after it when New
+    # York's date is ahead of the host's. Look-ahead is still prevented by
     # the as_of_date filter below.
-    end_str = (now + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    end_str = (max(now, as_of_dt) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
 
     os.makedirs(config["data_cache_dir"], exist_ok=True)
     data_file = os.path.join(
         config["data_cache_dir"],
-        f"{safe_symbol}-YFin-data.csv",
+        f"{safe_symbol}-YFin-data{suffix}.csv",
     )
 
     # A cached file may be empty if a prior fetch failed (unknown symbol,

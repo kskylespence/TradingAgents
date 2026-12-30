@@ -7,13 +7,19 @@
   window: timestamps normalized to UTC, the upper bound exclusive at midnight
   after ``end``, and an undated item kept only when the window reaches the
   present, since a backtest cannot prove it is not from the future (#1126, #1220).
+- "Today" is the US market's date (``get_current_date``), whatever clock the host
+  runs on: a server on UTC reaches tomorrow at 7 pm in New York, and an evening
+  run for the day just traded would read as a past one.
 - ``coverage_gap`` reports a window a feed cannot reach as unavailable, not empty.
 - ``withhold_live_profile`` withholds present-day snapshots from historical runs.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+MARKET_TZ = ZoneInfo("America/New_York")
 
 
 def to_utc(dt: datetime) -> datetime:
@@ -24,17 +30,38 @@ def to_utc(dt: datetime) -> datetime:
 def in_window(pub_dt: datetime | None, start_dt: datetime, end_dt: datetime) -> bool:
     """Whether an item belongs in the half-open window ``[start, end + 1 day)``.
 
-    ``pub_dt`` None means undated: kept only when the window reaches the present.
+    A window that ends today reaches the present, so it takes everything already
+    published, past UTC midnight too. ``pub_dt`` None means undated: kept only
+    when the window reaches the present.
     """
     end = to_utc(end_dt)
-    if pub_dt is not None:
-        return to_utc(start_dt) <= to_utc(pub_dt) < end + timedelta(days=1)
-    return end >= datetime.now(UTC) - timedelta(days=1)
+    live = not is_historical(f"{end:%Y-%m-%d}")
+    if pub_dt is None:
+        return live
+    upper = end + timedelta(days=1)
+    if live:
+        upper = max(upper, _now())
+    return to_utc(start_dt) <= to_utc(pub_dt) < upper
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _local_date() -> str:
+    """The host's own date, YYYY-MM-DD."""
+    return f"{datetime.now():%Y-%m-%d}"
 
 
 def get_current_date() -> str:
-    """Today's date, YYYY-MM-DD."""
-    return date.today().strftime("%Y-%m-%d")
+    """Today's date on the US market, YYYY-MM-DD."""
+    return f"{_now().astimezone(MARKET_TZ):%Y-%m-%d}"
+
+
+def latest_run_date() -> str:
+    """The latest date a run may carry: today on the US market or on the host,
+    whichever is later. East of New York a user's own today comes first."""
+    return max(get_current_date(), _local_date())
 
 
 def is_historical(run_date) -> bool:
@@ -58,9 +85,9 @@ def coverage_gap(
     returned newest-first and unbroken in time; a merged or relevance-ranked
     result passes no dates, leaving only the present as the bound.
     """
-    now = datetime.now(UTC)
+    now = _now()
     oldest = min((to_utc(d) for d in dates if d is not None), default=now)
-    if datetime.strptime(end_date, "%Y-%m-%d").date() > now.date():
+    if datetime.strptime(end_date, "%Y-%m-%d").date() > max(now.date(), _parse(latest_run_date()).date()):
         reason = "the window extends past today"
     elif oldest.date() > datetime.strptime(start_date, "%Y-%m-%d").date():
         reason = "it only serves recent items"

@@ -111,3 +111,83 @@ def test_one_cache_file_per_symbol_across_days(tmp_path, monkeypatch):
 
     assert len(downloads) == 3, "each new day refetches"
     assert [p.name for p in tmp_path.iterdir()] == ["AAPL-YFin-data.csv"]
+
+
+@pytest.mark.unit
+def test_an_old_analysis_date_gets_the_years_before_it(tmp_path, monkeypatch):
+    """The download reached back five years from today, so a run dated near that
+    edge had almost no history behind it, and one beyond it had none."""
+    asked = []
+
+    def history(start, end, **kwargs):
+        asked.append(start)
+        days = pd.bdate_range(start, "2020-06-30")
+        return pd.DataFrame({"Close": 1.0}, index=pd.DatetimeIndex(days, name="Date"))
+
+    out = _load(tmp_path, monkeypatch, "2020-06-30", history)
+    assert asked == ["2015-01-01"]
+    assert len(out) > 1000 and out["Date"].max() == pd.Timestamp("2020-06-30")
+    _stamp(tmp_path / "AAPL-YFin-data-from-2015.csv", NOW)
+    ohlcv.load_ohlcv("AAPL", "2020-06-15")
+    assert len(asked) == 1, "dates of one year share a download"
+
+
+@pytest.mark.unit
+def test_a_recent_date_does_not_read_an_old_dates_file_or_replace_it(tmp_path, monkeypatch):
+    _write(tmp_path, last_date="2026-07-18")
+    _write(tmp_path, name="AAPL-YFin-data-from-2015.csv", last_date="2020-06-30")
+    assert _load(tmp_path, monkeypatch, "2026-07-18", _fail_download)["Date"].max() == pd.Timestamp("2026-07-18")
+    assert ohlcv.load_ohlcv("AAPL", "2020-06-30")["Date"].max() == pd.Timestamp("2020-06-30")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("zone", ["UTC", "Asia/Tokyo", "America/New_York", "America/Los_Angeles"])
+@pytest.mark.parametrize("written, asked, reused", [
+    ("2026-12-29T15:30", "2026-12-29T21:30", False),    # written in the session, asked after it
+    ("2026-12-30T00:05", "2026-12-30T02:30", False),    # the evening in New York, a row still missing
+    ("2026-12-30T06:00", "2026-12-30T06:30", True),     # written once New York's day was over
+])
+def test_a_download_made_before_the_market_day_ended_expires(tmp_path, monkeypatch, zone, written, asked, reused):
+    """Wherever the host's own midnight falls: a server ahead of New York kept the
+    unfinished day's prices until its next one."""
+    import time
+
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        f = tmp_path / "f.csv"
+        f.write_text("x")
+        stamp = pd.Timestamp(written, tz="UTC").timestamp()
+        os.utime(f, (stamp, stamp))
+        now = pd.Timestamp.fromtimestamp(pd.Timestamp(asked, tz="UTC").timestamp())
+        same_host_day = pd.Timestamp.fromtimestamp(stamp).date() == now.date()
+        assert ohlcv._cache_is_fresh(f, pd.Timestamp("2026-12-29"), now) is (reused and same_host_day)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+@pytest.mark.unit
+def test_a_run_dated_ahead_of_the_host_gets_its_own_days_prices(tmp_path, monkeypatch):
+    """Late in the evening west of New York the market's date is already tomorrow."""
+    asked = []
+
+    def history(start, end, **kwargs):
+        asked.append(end)
+        return pd.DataFrame({"Close": [1.0]}, index=pd.DatetimeIndex(["2026-07-19"], name="Date"))
+
+    _load(tmp_path, monkeypatch, "2026-07-19", history)     # NOW is the 18th
+    assert asked == ["2026-07-20"]
+
+
+@pytest.mark.unit
+def test_two_years_of_prices_stand_behind_any_date(tmp_path, monkeypatch):
+    starts = []
+
+    def history(start, end, **kwargs):
+        starts.append(start)
+        return pd.DataFrame({"Close": 1.0}, index=pd.DatetimeIndex(pd.bdate_range(start, "2026-07-17"), name="Date"))
+
+    for day in ("2022-07-18", "2023-07-17", "2023-07-19"):
+        _load(tmp_path, monkeypatch, day, history)
+        assert (pd.Timestamp(day) - pd.Timestamp(starts[-1])).days >= 730

@@ -4,15 +4,17 @@ import contextlib
 import re
 from pathlib import Path
 
-from tradingagents.agents.rating import parse_rating
+from tradingagents.agents.rating import RATING_REVIEW, parse_rating
 from tradingagents.dataflows.files import locked
 
 
 class TradingMemoryLog:
     """Append-only markdown log of trading decisions and reflections."""
 
-    # HTML comment: cannot appear in LLM prose output, safe as a hard delimiter
-    _SEPARATOR = "\n\n<!-- ENTRY_END -->\n\n"
+    # Text a run writes is passed through ``_plain`` first, so only the log itself
+    # writes this mark and the reflection heading.
+    _END_MARK = "<!-- ENTRY_END -->"
+    _SEPARATOR = f"\n\n{_END_MARK}\n\n"
     # Precompiled patterns — avoids re-compilation on every load_entries() call
     _DECISION_RE = re.compile(r"DECISION:\n(.*?)(?=\nREFLECTION:|\Z)", re.DOTALL)
     _REFLECTION_RE = re.compile(r"REFLECTION:\n(.*?)$", re.DOTALL)
@@ -44,20 +46,29 @@ class TradingMemoryLog:
         if not self._log_path:
             return
         with locked(self._log_path):
-            # Idempotency guard: fast raw-text scan instead of full parse. Any entry
-            # for this ticker and date blocks another, pending or settled: a re-run
-            # after the outcome landed would otherwise count the same decision twice
-            # in past context and in every aggregate over the log.
-            if self._log_path.exists():
-                raw = self._log_path.read_text(encoding="utf-8")
-                for line in raw.splitlines():
-                    if line.startswith(f"[{trade_date} | {ticker} |") and line.endswith("]"):
-                        return
             rating = rating or parse_rating(final_trade_decision)
-            tag = f"[{trade_date} | {ticker} | {rating} | pending]"
-            entry = f"{tag}\n\nDECISION:\n{final_trade_decision}{self._SEPARATOR}"
+            entry = (f"[{trade_date} | {ticker} | {rating} | pending]\n\n"
+                     f"DECISION:\n{self._plain(final_trade_decision)}")
+            # Idempotency guard on each entry's tag line. Any entry for this ticker
+            # and date blocks another, pending or settled: a re-run after the
+            # outcome landed would otherwise count the same decision twice in past
+            # context and in every aggregate over the log. The exception is a
+            # pending one whose rating could not be read, which gives way to one
+            # whose rating can.
+            if self._log_path.exists():
+                blocks = self._log_path.read_text(encoding="utf-8").split(self._SEPARATOR)
+                unreadable = f"[{trade_date} | {ticker} | {RATING_REVIEW} | pending]"
+                for i, block in enumerate(blocks):
+                    tag_line = block.strip().partition("\n")[0].strip()
+                    if not (tag_line.startswith(f"[{trade_date} | {ticker} |") and tag_line.endswith("]")):
+                        continue
+                    if tag_line != unreadable or rating == RATING_REVIEW:
+                        return
+                    blocks[i] = entry
+                    self._rewrite(blocks)
+                    return
             with open(self._log_path, "a", encoding="utf-8") as f:
-                f.write(entry)
+                f.write(entry + self._SEPARATOR)
 
     def settling(self, wait: bool = True):
         """Hold the log for one settlement pass at a time, across threads and processes.
@@ -143,11 +154,13 @@ class TradingMemoryLog:
         holding_days: int,
         reflection: str,
         resolution_date: str | None = None,
+        decision: str | None = None,
     ) -> bool:
         """Replace pending tag and append REFLECTION section using atomic write.
 
         Returns whether an entry was updated: False when the decision was no
-        longer pending (another pass settled it first).
+        longer pending (another pass settled it first), or no longer the
+        ``decision`` that ``reflection`` is about.
 
         Finds the first pending entry matching (trade_date, ticker), updates
         its tag with return figures (and the ``resolution_date`` the outcome
@@ -179,6 +192,7 @@ class TradingMemoryLog:
                     not updated
                     and tag_line.startswith(pending_prefix)
                     and tag_line.endswith("| pending]")
+                    and (decision is None or self._parse_entry(stripped)["decision"] == decision)
                 ):
                     fields = [f.strip() for f in tag_line[1:-1].split("|")]
                     rating = fields[2]
@@ -187,7 +201,7 @@ class TradingMemoryLog:
                     )
                     rest = "\n".join(lines[1:])
                     new_blocks.append(
-                        f"{new_tag}\n\n{rest.lstrip()}\n\nREFLECTION:\n{reflection}"
+                        f"{new_tag}\n\n{rest.lstrip()}\n\nREFLECTION:\n{self._plain(reflection)}"
                     )
                     updated = True
                 else:
@@ -197,10 +211,7 @@ class TradingMemoryLog:
                 return False
 
             new_blocks = self._apply_rotation(new_blocks)
-            new_text = self._SEPARATOR.join(new_blocks)
-            tmp_path = self._log_path.with_suffix(".tmp")
-            tmp_path.write_text(new_text, encoding="utf-8")
-            tmp_path.replace(self._log_path)
+            self._rewrite(new_blocks)
             return True
 
     def batch_update_with_outcomes(self, updates: list[dict]) -> None:
@@ -241,7 +252,7 @@ class TradingMemoryLog:
                         )
                         rest = "\n".join(lines[1:])
                         new_blocks.append(
-                            f"{new_tag}\n\n{rest.lstrip()}\n\nREFLECTION:\n{upd['reflection']}"
+                            f"{new_tag}\n\n{rest.lstrip()}\n\nREFLECTION:\n{self._plain(upd['reflection'])}"
                         )
                         del update_map[(trade_date, ticker)]
                         matched = True
@@ -251,12 +262,24 @@ class TradingMemoryLog:
                     new_blocks.append(block)
 
             new_blocks = self._apply_rotation(new_blocks)
-            new_text = self._SEPARATOR.join(new_blocks)
-            tmp_path = self._log_path.with_suffix(".tmp")
-            tmp_path.write_text(new_text, encoding="utf-8")
-            tmp_path.replace(self._log_path)
+            self._rewrite(new_blocks)
 
     # --- Helpers ---
+
+    @classmethod
+    def _plain(cls, text: str) -> str:
+        """``text`` without the marks the log is read by.
+
+        A decision or reflection that quotes one would otherwise end its own
+        entry early, or pass for the lesson learned from it.
+        """
+        return str(text).replace(cls._END_MARK, "(entry end)").replace("REFLECTION:", "Reflection:")
+
+    def _rewrite(self, blocks: list[str]) -> None:
+        """Replace the log with ``blocks``, whole or not at all."""
+        tmp_path = self._log_path.with_suffix(".tmp")
+        tmp_path.write_text(self._SEPARATOR.join(blocks), encoding="utf-8")
+        tmp_path.replace(self._log_path)
 
     @staticmethod
     def _resolved_tag(

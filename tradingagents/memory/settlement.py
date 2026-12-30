@@ -177,7 +177,7 @@ def settle_pending(ticker: str, memory_log, reflector, config: dict, wait: bool 
                 result.failed.append((ticker, entry["date"], f"reflection failed: {exc}"))
                 continue
             if memory_log.update_with_outcome(ticker, entry["date"], raw, alpha, days, reflection,
-                                              resolution_date=resolution_date):
+                                              resolution_date=resolution_date, decision=entry.get("decision")):
                 result.settled.append((ticker, entry["date"]))
     return result
 

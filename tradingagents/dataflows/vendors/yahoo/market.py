@@ -10,9 +10,21 @@ from stockstats import wrap
 from tradingagents.dataflows.errors import NoMarketDataError, VendorError
 from tradingagents.dataflows.symbols import normalize_symbol
 from tradingagents.dataflows.vendors.yahoo.common import price_history, price_text, raise_for_empty
-from tradingagents.dataflows.vendors.yahoo.ohlcv import _assert_ohlcv_not_stale, load_ohlcv
+from tradingagents.dataflows.vendors.yahoo.ohlcv import (
+    _assert_ohlcv_not_stale,
+    load_ohlcv,
+    too_few_sessions,
+)
 
 logger = logging.getLogger(__name__)
+
+_NO_CLOSE = "N/A: No closing price for this date (weekend, holiday or not reported)"
+
+
+def _indicator(df: pd.DataFrame, name: str) -> pd.Series:
+    """``name`` for each row of a stockstats frame, on the scale its description uses."""
+    values = df[name]
+    return values * 100 if name == "mfi" else values    # the library gives 0 to 1
 
 
 def get_YFin_data_online(
@@ -44,6 +56,15 @@ def get_YFin_data_online(
     if data.index.tz is not None:
         data.index = data.index.tz_localize(None)
 
+    # Yahoo can list a session before it has its prices. The empty row is no
+    # price, so it is left out and named.
+    left_out = []
+    if "Close" in data.columns:
+        left_out = [f"{day:%Y-%m-%d}" for day in data.index[data["Close"].isna()]]
+        data = data.dropna(subset=["Close"])
+        if data.empty:
+            raise_for_empty(symbol, canonical, f"closing prices between {start_date} and {end_date}")
+
     # Reject a stale frame (e.g. a year-old partial response) before it is
     # formatted into the report. Raises NoMarketDataError, which the router
     # turns into one clear unavailable signal (#1021).
@@ -59,7 +80,10 @@ def get_YFin_data_online(
     # instrument was priced.
     label = canonical if canonical == symbol.upper() else f"{canonical} (from {symbol})"
     header = f"# Stock data for {label} from {start_date} to {end_date}\n"
-    header += f"# Total records: {len(data)}\n\n"
+    header += f"# Total records: {len(data)}\n"
+    if left_out:
+        header += f"# No closing price reported, row left out: {', '.join(left_out)}\n"
+    header += "\n"
 
     return header + csv_string
 
@@ -167,10 +191,7 @@ def get_stock_stats_indicators_window(
             date_str = current_dt.strftime('%Y-%m-%d')
 
             # Look up the indicator value for this date
-            if date_str in indicator_data:
-                indicator_value = indicator_data[date_str]
-            else:
-                indicator_value = "N/A: Not a trading day (weekend or holiday)"
+            indicator_value = indicator_data.get(date_str, _NO_CLOSE)
 
             date_values.append((date_str, indicator_value))
             current_dt = current_dt - relativedelta(days=1)
@@ -219,14 +240,14 @@ def _get_stock_stats_bulk(
     df = wrap(data)
     df["Date"] = df["Date"].dt.strftime("%Y-%m-%d")
 
-    df[indicator]  # This triggers stockstats to calculate the indicator
+    values = _indicator(df, indicator)
 
     result_dict = {}
-    for _, row in df.iterrows():
-        date_str = row["Date"]
-        indicator_value = row[indicator]
-
-        if pd.isna(indicator_value):
+    for sessions, (date_str, indicator_value) in enumerate(zip(df["Date"], values, strict=True), start=1):
+        short = too_few_sessions(indicator, sessions)
+        if short:
+            result_dict[date_str] = short
+        elif pd.isna(indicator_value):
             result_dict[date_str] = "N/A"
         else:
             result_dict[date_str] = str(indicator_value)
@@ -285,11 +306,14 @@ def get_stock_stats(
     df["Date"] = df["Date"].dt.strftime("%Y-%m-%d")
     as_of_str = pd.to_datetime(as_of_date).strftime("%Y-%m-%d")
 
-    df[indicator]  # trigger stockstats to calculate the indicator
+    values = _indicator(df, indicator)
     matching_rows = df[df["Date"].str.startswith(as_of_str)]
 
     if not matching_rows.empty:
-        indicator_value = matching_rows[indicator].values[0]
+        short = too_few_sessions(indicator, int((df["Date"] <= as_of_str).sum()))
+        if short:
+            return short
+        indicator_value = values[matching_rows.index[0]]
         return indicator_value
     else:
-        return "N/A: Not a trading day (weekend or holiday)"
+        return _NO_CLOSE

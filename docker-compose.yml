@@ -2,7 +2,7 @@
 #
 # Brings up a Postgres 16 instance plus the FastAPI app image built from the
 # repo-root Dockerfile. Coolify deployments do NOT use this file; production
-# uses Neon for Postgres and Coolify-managed persistent volumes.
+# points DATABASE_URL at its own Postgres and uses Coolify-managed volumes.
 #
 # Usage:
 #   cp .env.local.example .env.local   # fill in secrets first

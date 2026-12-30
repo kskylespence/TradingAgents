@@ -12,6 +12,7 @@ differ from the broker / TradingView / MT5 style symbols users often type:
     SPX500, US500     ^GSPC             index CFDs map to Yahoo index symbols
     09992.HK, 700.HK  9992.HK, 0700.HK  HK codes are zero-padded to 4 digits
     600519.SH         600519.SS         Yahoo spells Shanghai ``.SS``
+    BRK.B             BRK-B             Yahoo and SEC dash a US share class
 
 Passing the raw broker symbol to Yahoo returns an empty result, which the
 agents previously received as free text and could hallucinate a price
@@ -70,6 +71,14 @@ _ALIASES = {
 # HKEX codes as Yahoo spells them: the number zero-padded to 4 digits (#957).
 _HK_CODE = re.compile(r"^(\d{1,5})\.HK$")
 _SHANGHAI_SH = re.compile(r"^(\d{6})\.SH$")
+# A US share class, A or B. No Yahoo exchange suffix is either letter, unlike
+# .L, .T, .F and .V, so other single letters keep their dot.
+_US_SHARE_CLASS = re.compile(r"^([A-Z]{1,5})\.([AB])$")
+
+
+def dash_share_class(symbol: str) -> str:
+    """``BRK.B`` as ``BRK-B``, the way Yahoo and SEC write it; others unchanged."""
+    return _US_SHARE_CLASS.sub(r"\1-\2", symbol)
 
 
 # Crypto quote currencies that all map to Yahoo's USD pair. Yahoo lists only
@@ -111,7 +120,8 @@ def normalize_symbol(raw: str) -> str:
       4. HK rule: a numeric ``.HK`` code -> Yahoo's 4-digit padding
          (``09992.HK`` -> ``9992.HK``, ``700.HK`` -> ``0700.HK``).
       5. Shanghai rule: ``600519.SH`` -> ``600519.SS``.
-      6. Otherwise the upper-cased symbol is returned unchanged (plain
+      6. US share classes: ``BRK.B`` -> ``BRK-B``.
+      7. Otherwise the upper-cased symbol is returned unchanged (plain
          equities, ETFs, Yahoo-native symbols like ``GC=F`` or ``^GSPC``).
 
     A trailing ``+`` (broker CFD marker, e.g. ``XAUUSD+``) is stripped before
@@ -137,7 +147,7 @@ def normalize_symbol(raw: str) -> str:
     elif sh := _SHANGHAI_SH.match(s):
         canonical = f"{sh.group(1)}.SS"
     else:
-        canonical = s
+        canonical = dash_share_class(s)
 
     if canonical != raw.strip().upper():
         logger.info("Resolved symbol %r to Yahoo symbol %r", raw, canonical)

@@ -128,6 +128,11 @@ Adaptations a future sync should expect:
   `graph/reflection.py` are gone, and `get_closes` lives in
   `dataflows/vendors/yahoo/market.py`. `web/backend/tests/test_run_engine_real_graph.py`
   imported the old paths and failed at collection.
+- Since 0.7.1+hf.10 the engine's data code carries fork fixes of its own:
+  `dataflows/date_window.py` ("today" is New York's date), the revenue tags and
+  the feed-gap check in `dataflows/vendors/sec_edgar.py`, `SESSIONS_NEEDED` in
+  `dataflows/vendors/yahoo/ohlcv.py`, and the per-topic global news search in
+  `dataflows/vendors/yahoo/news.py`. Keep them when those files change upstream.
 - `graph/trading_graph.py` builds clients with `create_tier_client(config,
   "quick" | "deep")` (a provider per tier) instead of `create_llm_client`; the
   engine tests patch that name now.

@@ -316,7 +316,7 @@ Transitions per endpoint:
 
 | Endpoint | Effect on status |
 |---|---|
-| `POST /api/runs` | inserts `queued`, spawns task; 409 if another run holds `GLOBAL_RUN_LOCK` |
+| `POST /api/runs` | `400` when no price vendor has the symbol, the date is in the future, or a model is not usable; else inserts `queued`, spawns task; 409 if another run holds `GLOBAL_RUN_LOCK` |
 | (lifecycle task) | `queued -> running` once lock acquired; eventually flips to one of the four terminal states |
 | `POST /api/runs/:id/cancel` | sets the per-run `cancel_event`; the next chunk-boundary flip is `cancelled` |
 | `POST /api/runs/:id/resume` | inserts a NEW `queued` run; the parent row stays `interrupted` |
