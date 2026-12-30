@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import re
 import socket
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -73,10 +75,22 @@ class _RecordingObserver(RunObserver):
     def __init__(self) -> None:
         self.wall_times: dict[str, float] = {}
         self.stats: dict[str, Any] | None = None
-        self.sections: set[str] = set()
+        # What the page ends up with: the last text per section and agent.
+        self.sections: dict[str, str] = {}
+        self.statuses: dict[str, str] = {}
+        self.judges: dict[str, str | None] = {}
 
     def on_report_section(self, section: str, content: str) -> None:
-        self.sections.add(section)
+        self.sections[section] = content
+
+    def on_agent_status(self, agent: str, status: str) -> None:
+        self.statuses[agent] = status
+
+    def on_investment_debate(self, bull, bear, judge) -> None:
+        self.judges["Research Manager"] = judge
+
+    def on_risk_debate(self, aggressive, conservative, neutral, judge) -> None:
+        self.judges["Portfolio Manager"] = judge
 
     def on_analyst_wall_time(self, key: str, agent_name: str, seconds: float) -> None:
         self.wall_times[key] = seconds
@@ -184,6 +198,48 @@ def test_real_engine_runs_a_graph_to_a_decision(engine):
     assert observer.stats is not None
     rating, _report_dir = run_service._finalize_completion(req, "stock", final_state)
     assert rating == "Overweight"
+
+
+@pytest.mark.unit
+def test_the_page_is_told_the_managers_decisions(engine):
+    """The page kept the Neutral Analyst's argument as the final decision: the
+    managers stopped writing the field stream_run was reading (v0.6.0 sync), and
+    only hand-written test chunks still had it."""
+    observer = _RecordingObserver()
+    final_state = _run(_request(), observer)
+
+    assert observer.sections["final_trade_decision"] == final_state["final_trade_decision"] == DECISION
+    assert observer.sections["investment_plan"] == final_state["investment_plan"]
+    assert observer.judges == {
+        "Research Manager": final_state["investment_plan"], "Portfolio Manager": DECISION}
+    assert set(observer.statuses.values()) == {"completed"}, observer.statuses
+
+
+@pytest.mark.unit
+def test_the_page_lists_every_agent_under_the_name_the_engine_uses(engine):
+    observer = _RecordingObserver()
+    _run(_request(), observer)
+    grid = Path(__file__).parents[2] / "frontend/src/components/AgentStatusGrid.tsx"
+    roster = set(re.findall(r'^  "([^"]+)",$', grid.read_text(encoding="utf-8"), re.MULTILINE))
+    assert len(roster) == 12
+    assert set(observer.statuses) <= roster
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("final_state, expected", [
+    # The Portfolio Manager's own rating wins over whatever its text quotes.
+    ({"final_rating": "Sell", "final_trade_decision": "**Rating**: Buy"}, "Sell"),
+    # A state without it (an older checkpoint) is read from the text.
+    ({"final_trade_decision": "**Rating**: Underweight"}, "Underweight"),
+    ({"final_rating": "REVIEW", "final_trade_decision": "We were split."}, "REVIEW"),
+    ({"final_trade_decision": "We were split."}, "REVIEW"),
+    ({"final_trade_decision": None}, "REVIEW"),
+    ({}, "REVIEW"),
+])
+def test_a_finished_run_never_records_a_rating_nobody_gave(engine, final_state, expected):
+    """A decision with no readable rating was stored and shown as Hold."""
+    rating, _report_dir = run_service._finalize_completion(_request(), "stock", final_state)
+    assert rating == expected
 
 
 @pytest.mark.unit

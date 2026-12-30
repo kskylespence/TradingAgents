@@ -1,8 +1,9 @@
 import { cn } from "@/lib/utils";
+import { ratingLabel } from "@/lib/rating";
 import type { Rating } from "@/lib/types";
 
 /**
- * 5-tier rating pill.
+ * 5-tier rating pill, or "Needs review" when the decision has no clear rating.
  *
  * Colour mapping is canonical (see plan: "DecisionBadge"); each rating maps
  * to a single Tailwind palette pair. We render as a plain pill rather than
@@ -16,6 +17,7 @@ const RATING_STYLES: Record<Rating, string> = {
   Hold: "bg-slate-500 text-white",
   Underweight: "bg-orange-500 text-white",
   Sell: "bg-market-down text-white shadow-[0_0_20px_hsl(var(--market-down)/0.35)]",
+  REVIEW: "border border-dashed border-amber-400 text-amber-300",
 };
 
 export interface DecisionBadgeProps {
@@ -31,9 +33,13 @@ export function DecisionBadge({ rating, className }: DecisionBadgeProps) {
         RATING_STYLES[rating],
         className,
       )}
-      aria-label={`Recommendation: ${rating}`}
+      aria-label={
+        rating === "REVIEW"
+          ? "No clear rating: needs review"
+          : `Recommendation: ${rating}`
+      }
     >
-      {rating}
+      {ratingLabel(rating)}
     </span>
   );
 }

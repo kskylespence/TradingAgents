@@ -49,8 +49,22 @@ _RATING_LINE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# The layout the Portfolio Manager is asked for with the word "Rating" left out: a
+# line that is only a rating ("**Overweight**"), then the Executive Summary.
+_TIER = r"(?P<value>" + "|".join(RATINGS_5_TIER) + ")"
+_BARE_RATING_RE = re.compile(r"\s*(?:(?:[-+*\u2022]|#+)\s+)?[*_]*" + _TIER + r"[.!]?[*_]*[.!]?\s*", re.IGNORECASE)
+_SUMMARY_LINE_RE = re.compile(r"[\s*_#+\u2022-]*executive\s+summary\b", re.IGNORECASE)
+
+# A call named anywhere else in such a decision, in whatever shape
+# ("**Recommendation**: Sell", "Rating: `Sell`", "## Final Decision\n**Sell**", "Our
+# decision is to Sell"). Read broadly: a match can only withhold a rating.
+_OTHER_CALL_RE = re.compile(
+    r"\b(?:rating|decision|recommendation|verdict|proposal|call|conclusion|action|stance|signal|position|summary)\b"
+    r"(?:\s*\([^()\n]{0,40}\))?(?:[^\w.;]|\b(?:is|was|to|remains|we|strong)\b)*" + _TIER + r"\b", re.IGNORECASE)
+
 # A line presenting the scale rather than a decision ("Rating Scale: Buy, ...").
 _RATING_SCALE_RE = re.compile(r"rating\s*(scale|options|legend)", re.IGNORECASE)
+
 
 def extract_rating(text: str) -> str | None:
     """Extract a 5-tier rating from its label, or ``None`` if there is none.
@@ -58,7 +72,9 @@ def extract_rating(text: str) -> str | None:
     Reads an explicit "Rating: X" label (tolerant of markdown bold) in the
     NFKC-normalized text, so fullwidth punctuation like ``Rating：Overweight``
     matches as ASCII does: the decision's opening rating line, else its own
-    rating lines or, failing those, every label, when they agree.
+    rating lines or, failing those, every label, when they agree. A decision in
+    the requested layout that only leaves out the word "Rating" is read as well,
+    unless it goes on to name another one.
     """
     if not text:
         return None
@@ -86,6 +102,13 @@ def extract_rating(text: str) -> str | None:
         if m and not m.group("item") and m.group("value").lower() in _RATING_SET:
             own.append(m.group("value").capitalize())
         labels += [v.capitalize() for v in _RATING_LABEL_RE.findall(line) if v.lower() in _RATING_SET]
+    # A rating alone above the Executive Summary fills the place of the rating line.
+    # It never outranks the decision's own label, and anything else in the text
+    # that names a different call leaves none.
+    if not own and len(lines) > 1 and _SUMMARY_LINE_RE.match(lines[1]) and (
+            m := _BARE_RATING_RE.fullmatch(lines[0])):
+        labels += [m.group("value").capitalize()]
+        labels += [c.group("value").capitalize() for c in _OTHER_CALL_RE.finditer("\n".join(lines))]
     # Without a label there is no call to read: a rating word in the prose may be
     # one the text argues against ("not a Sell"), and reading it reports a
     # direction nobody decided.

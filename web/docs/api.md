@@ -404,7 +404,7 @@ type-specific fields. The Pydantic union lives in
 | `investment_debate` | `bull?`, `bear?`, `judge?` (str) |
 | `risk_debate` | `aggressive?`, `conservative?`, `neutral?`, `judge?` (str) |
 | `stats` | `llm_calls`, `tool_calls`, `tokens_in`, `tokens_out`, `elapsed_seconds` |
-| `run_completed` | `rating` (one of `Buy` / `Overweight` / `Hold` / `Underweight` / `Sell`), `report_dir` (str), `finished_at` (datetime) |
+| `run_completed` | `rating` (one of `Buy` / `Overweight` / `Hold` / `Underweight` / `Sell`, or `REVIEW` when the decision has no readable rating), `report_dir` (str), `finished_at` (datetime) |
 | `run_failed` | `error` (str) |
 | `run_cancelled` | `at_node?` (str) |
 

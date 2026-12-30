@@ -23,9 +23,9 @@ export const DEFAULT_AGENT_ROSTER: readonly string[] = [
   "Bear Researcher",
   "Research Manager",
   "Trader",
-  "Aggressive Debater",
-  "Conservative Debater",
-  "Neutral Debater",
+  "Aggressive Analyst",
+  "Conservative Analyst",
+  "Neutral Analyst",
   "Portfolio Manager",
 ];
 

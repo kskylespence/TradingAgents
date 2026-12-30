@@ -79,7 +79,7 @@ from app.services import env_inject, event_bus
 # them (e.g. ``monkeypatch.setattr(run_service, "stream_run", ...)``)
 # without touching the engine package itself.
 from cli.display import AnalystWallTimeTracker
-from tradingagents.agents.rating import parse_rating
+from tradingagents.agents.rating import run_rating
 from tradingagents.dataflows.config import run_config
 from tradingagents.dataflows.symbols import safe_ticker_component
 from tradingagents.graph.analyst_execution import build_analyst_execution_plan
@@ -857,17 +857,16 @@ def _finalize_completion(
 ) -> tuple[S.Rating, str]:
     """Extract the rating + materialise a report_dir for the completed run.
 
-    The rating comes from the Portfolio Manager's ``final_trade_decision``
-    via :func:`parse_rating`; the report_dir is
+    The rating is the Portfolio Manager's own, via :func:`run_rating`, and
+    ``REVIEW`` when it gave none that can be read: a Hold recorded in its
+    place would be a call nobody made. The report_dir is
     ``<data_dir>/logs/<safe_ticker>/<date>/reports`` — same shape as
     the CLI uses.
     """
     settings = get_settings()
     decision_text = str(final_state.get("final_trade_decision") or "")
-    rating = parse_rating(decision_text, default="Hold")
-    # parse_rating returns a Title-cased string; coerce to the Rating
-    # literal (it'll be one of the five valid values).
-    rating_typed: S.Rating = rating  # type: ignore[assignment]
+    # One of the five tiers or REVIEW: exactly the values of the Rating literal.
+    rating: S.Rating = run_rating(final_state)  # type: ignore[assignment]
 
     # CRITICAL security note (CLAUDE.md): tickers MUST be sanitised
     # before reaching a filesystem path. The DB column keeps the raw
@@ -893,7 +892,7 @@ def _finalize_completion(
             extra={"report_dir": str(report_dir)},
         )
 
-    return rating_typed, str(report_dir)
+    return rating, str(report_dir)
 
 
 # --------------------------------------------------------------------------- #

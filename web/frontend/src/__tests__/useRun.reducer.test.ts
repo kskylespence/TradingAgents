@@ -244,6 +244,43 @@ describe("useRun reducer — apply (per-event semantics)", () => {
     expect(out.stats?.elapsed_seconds).toBe(5.0);
   });
 
+  it("report_section: a debater's argument is not kept as the decision or the plan", () => {
+    // Runs from 0.6.0+hf.1 to 0.7.1+hf.8 stored these under the managers' keys.
+    const section = (seq: number, key: string, content: string): ReportSectionEvent =>
+      ({ seq, type: "report_section", section: key, content }) as ReportSectionEvent;
+    const s = reducer(initial(), {
+      type: "apply",
+      events: [
+        ...["Aggressive", "Conservative", "Neutral"].map((name, i) =>
+          section(i + 1, "final_trade_decision", `### ${name} Analyst Analysis\nargued`),
+        ),
+        ...["Bull", "Bear"].map((name, i) =>
+          section(i + 4, "investment_plan", `### ${name} Researcher Analysis\nargued`),
+        ),
+        section(6, "market_report", "### Neutral Analyst Analysis\nkept: not a manager's section"),
+      ],
+    });
+    expect(Object.keys(s.reportSections)).toEqual(["market_report"]);
+    for (const [key, heading] of [
+      ["final_trade_decision", "Aggressive Analyst"],
+      ["final_trade_decision", "Conservative Analyst"],
+      ["final_trade_decision", "Neutral Analyst"],
+      ["investment_plan", "Bull Researcher"],
+      ["investment_plan", "Bear Researcher"],
+    ]) {
+      const one = reducer(initial(), {
+        type: "apply",
+        events: [section(1, key, `### ${heading} Analysis\nargued`)],
+      });
+      expect(one.reportSections, heading).toEqual({});
+    }
+    const older = reducer(s, {
+      type: "apply",
+      events: [section(7, "final_trade_decision", "### Portfolio Manager Decision\nSell")],
+    });
+    expect(older.reportSections.final_trade_decision).toContain("Sell");
+  });
+
   it("run_completed: sets rating, terminal status, and forces progress=1", () => {
     const ev: RunCompletedEvent = {
       seq: 1,
@@ -256,6 +293,46 @@ describe("useRun reducer — apply (per-event semantics)", () => {
     expect(s.finalRating).toBe("Buy");
     expect(s.terminalStatus).toBe("completed");
     expect(s.progress).toBe(1);
+  });
+
+  it("run_completed: no agent is left running or waiting", () => {
+    // Runs from 0.6.0+hf.1 to 0.7.1+hf.8 never stored the last status changes.
+    const status = (seq: number, agent: string, value: string): AgentStatusEvent =>
+      ({ seq, type: "agent_status", agent, status: value }) as AgentStatusEvent;
+    const running = [
+      status(1, "News Analyst", "completed"),
+      status(2, "Bear Researcher", "in_progress"),
+      status(3, "Trader", "error"),
+    ];
+    const end = {
+      seq: 4,
+      type: "run_completed",
+      rating: "Buy",
+      report_dir: "/r",
+      finished_at: "2026-05-19T12:00:00Z",
+    } as RunCompletedEvent;
+    const s = reducer(initial(), { type: "apply", events: [...running, end] });
+    const now = Object.fromEntries([...s.agentsByName].map(([k, v]) => [k, v.status]));
+    expect(now).toEqual({
+      "News Analyst": "completed",
+      "Bear Researcher": "completed",
+      Trader: "error",
+      "Portfolio Manager": "completed",
+    });
+    const before = reducer(initial(), { type: "apply", events: running });
+    expect(before.agentsByName.get("Bear Researcher")?.status).toBe("in_progress");
+  });
+
+  it.each(["run_failed", "run_cancelled"])("%s: agents stay as they were", (type) => {
+    const s = reducer(initial(), {
+      type: "apply",
+      events: [
+        { seq: 1, type: "agent_status", agent: "Trader", status: "in_progress" },
+        { seq: 2, type, error: "stopped" },
+      ] as never,
+    });
+    expect(s.agentsByName.get("Trader")?.status).toBe("in_progress");
+    expect(s.agentsByName.has("Portfolio Manager")).toBe(false);
   });
 
   it("run_failed: stores error + terminal status", () => {

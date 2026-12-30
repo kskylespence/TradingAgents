@@ -248,6 +248,12 @@ export default function RunView() {
               <CardTitle className="font-mono text-xl">
                 {run?.ticker ?? "—"}
               </CardTitle>
+              {finalRating === "REVIEW" ? (
+                <p className="mt-2 text-sm text-amber-300">
+                  This decision does not state a clear rating. Read it in full,
+                  or run the analysis again.
+                </p>
+              ) : null}
             </div>
             {finalRating ? <DecisionBadge rating={finalRating} className="text-base px-4 py-1.5" /> : null}
           </CardHeader>

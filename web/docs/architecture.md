@@ -134,9 +134,9 @@ What happens between the user clicking **Submit** and the
    comments every 15 seconds so any reverse proxy's idle-connection
    timeout doesn't close the stream.
 10. When the engine returns, the run row flips to `completed`,
-    `_finalize_completion` parses the rating with
-    `tradingagents.agents.rating.parse_rating` (default `Hold`), the
-    report is materialized to
+    `_finalize_completion` takes the Portfolio Manager's rating with
+    `tradingagents.agents.rating.run_rating` (`REVIEW` when the decision
+    has none that can be read, shown as "Needs review"), the report is materialized to
     `<data_dir>/logs/<safe_ticker>/<date>/reports/`, and
     `run_completed` is published with the rating + report dir.
 11. The observer's `aclose()` drains every in-flight publish (so SSE

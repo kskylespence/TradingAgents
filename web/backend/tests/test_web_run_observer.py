@@ -12,6 +12,7 @@ import asyncio
 from typing import Any
 from uuid import uuid4
 
+import pytest
 from app import schemas as S
 from app.observers.web_run_observer import WebRunObserver
 from pydantic import TypeAdapter
@@ -283,6 +284,20 @@ async def test_on_completed_emits_run_completed_event() -> None:
     assert isinstance(event, S.RunCompletedEvent)
     assert event.rating == "Buy"
     assert event.report_dir == "/data/SPY_2026-05-19"
+
+
+@pytest.mark.parametrize("rating", [None, "REVIEW"])
+async def test_a_run_without_a_readable_rating_completes_as_review(rating) -> None:
+    bus = MockBus()
+    obs = WebRunObserver(run_id=uuid4(), publish=bus.publish)
+
+    obs.set_completion_info(rating=rating, report_dir="/data/x")
+    obs.on_completed()
+    await obs.aclose()
+
+    event = _validate(bus.payloads[0])
+    assert isinstance(event, S.RunCompletedEvent)
+    assert event.rating == "REVIEW"
 
 
 async def test_on_failed_emits_run_failed_event() -> None:

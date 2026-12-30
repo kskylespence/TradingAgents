@@ -205,6 +205,25 @@ def test_post_run_returns_id_and_completes(client: TestClient) -> None:
     assert detail["report_dir"]
 
 
+def test_a_run_without_a_readable_rating_is_stored_as_review(
+    client: TestClient, monkeypatch
+) -> None:
+    """REVIEW reaches the row and everything that reads it, not Hold or nothing."""
+    from app.services import run_service
+
+    async def _undecided(req, asset_type, observer, cancel_event):
+        return {"final_trade_decision": "The committee was split.", "final_rating": "REVIEW"}
+
+    monkeypatch.setattr(run_service, "_fake_stream_run", _undecided)
+    run_id = client.post("/api/runs", json=_sample_request()).json()["run_id"]
+
+    assert _wait_for_status(client, run_id, {"completed"}, timeout=10.0)["rating"] == "REVIEW"
+    listed = client.get("/api/history").json()["items"]
+    assert [r["rating"] for r in listed if r["id"] == run_id] == ["REVIEW"]
+    report = client.get(f"/api/runs/{run_id}/report", params={"format": "json"})
+    assert report.json()["rating"] == "REVIEW"
+
+
 def test_get_unknown_run_returns_404(client: TestClient) -> None:
     """Asking for a run id that doesn't exist returns 404."""
     fake_id = uuid.uuid4()

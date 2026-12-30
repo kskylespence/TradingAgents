@@ -24,7 +24,9 @@ from pydantic import (
 # Enums (typed string literals to match TS exactly)                           #
 # --------------------------------------------------------------------------- #
 
-Rating = Literal["Buy", "Overweight", "Hold", "Underweight", "Sell"]
+# REVIEW is the engine's own word for a decision it could not read a rating from
+# (tradingagents/agents/rating.py). It is not a position.
+Rating = Literal["Buy", "Overweight", "Hold", "Underweight", "Sell", "REVIEW"]
 """5-tier Portfolio Manager rating. Mirrors tradingagents/agents/utils/rating.py:RATINGS_5_TIER."""
 
 RunStatus = Literal[

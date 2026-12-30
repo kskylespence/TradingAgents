@@ -87,7 +87,8 @@ fork's web backend imports; adaptations a future sync should expect:
 
 - `safe_ticker_component` moved to `tradingagents/dataflows/symbols.py`,
   `parse_rating` to `tradingagents/agents/rating.py` (default is now
-  `REVIEW`; the web passes `default="Hold"`).
+  `REVIEW`; the web passed `default="Hold"` until
+  0.7.1+hf.9, which records `REVIEW` too).
 - `AnalystWallTimeTracker` / `sync_analyst_tracker_from_chunk` moved to
   `cli/display.py`; the fork re-adds `get_wall_times()` there (upstream
   deleted it as unused). The web runner imports from `cli.display`.

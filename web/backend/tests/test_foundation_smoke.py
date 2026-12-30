@@ -171,13 +171,15 @@ def test_schemas_round_trip_through_json() -> None:
         assert type(re_parsed) is type(parsed)
 
 
-def test_rating_enum_is_exactly_five_tier() -> None:
-    """5-tier rating, source-of-truth: tradingagents/agents/utils/rating.py."""
+def test_rating_values_are_the_engines() -> None:
+    """The five tiers plus REVIEW, source-of-truth: tradingagents/agents/rating.py."""
     from typing import get_args
 
     from app.schemas import Rating
 
-    assert set(get_args(Rating)) == {"Buy", "Overweight", "Hold", "Underweight", "Sell"}
+    from tradingagents.agents.rating import RATING_REVIEW, RATINGS_5_TIER
+
+    assert set(get_args(Rating)) == {*RATINGS_5_TIER, RATING_REVIEW}
 
 
 def test_message_event_uses_kind_not_type() -> None:

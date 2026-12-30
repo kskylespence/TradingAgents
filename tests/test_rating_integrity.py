@@ -301,3 +301,68 @@ def test_ratings_that_disagree_with_no_line_of_the_decisions_own_need_review(tex
     """When the text never states its own rating in the decision's shape and the
     ratings it names disagree, nobody can tell which is the call (#1170)."""
     assert extract_rating(text) is None
+
+
+# --- the requested layout, with the word "Rating" left out --------------------
+
+@pytest.mark.unit
+@pytest.mark.parametrize("opening", [
+    "Overweight", "**Overweight**", "**Overweight.**", "OVERWEIGHT", "- **Overweight**", "# Overweight",
+])
+@pytest.mark.parametrize("summary", ["**Executive Summary**\nAdd.", "- **Executive Summary**: add.",
+                                     "## Executive Summary\n\nThe bear wanted a Sell; we would not Hold."])
+def test_a_rating_alone_above_the_executive_summary_is_the_call(opening, summary):
+    """The Portfolio Manager is asked for "Rating", then "Executive Summary".
+    gemma4 answered "Overweight", then "**Executive Summary**"."""
+    assert extract_rating(f"{opening}\n\n{summary}") == "Overweight"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("text", [
+    # Not the layout that was asked for: the word may be anyone's.
+    "Overweight\n\nAdd on weakness.",
+    "## Buy\n\nThe bull's case.\n\n## Sell\n\nThe bear's case.",
+    "## Buy\n\nThe aggressive case.\n\n## Verdict\n\nWe side with the bear. Exit.",
+    "## Trader's proposal\n\n**Buy**\n\n## Executive Summary\n\nWe reject it and go Underweight.",
+    "## Analyst consensus\n\nBuy\n\n## Our decision\n\nWe go Underweight.",
+    "Buy\nOverweight\nHold\nUnderweight\nSell\n\n**Executive Summary**: split.",
+    "Buy/Sell\n\n**Executive Summary**: split.",
+    "Hold?\n\n**Executive Summary**: hard to say.",
+    "Not Overweight\n\n**Executive Summary**: trim.",
+    # The layout, but the decision goes on to name another rating.
+    "Buy\n\n**Executive Summary**: x\n\nAnalyst consensus rating: Sell",
+    "Buy\n\n**Executive Summary**: x\n\nFINAL TRANSACTION PROPOSAL: **SELL**",
+    "Buy\n\n**Executive Summary**: x\n\n**Recommendation**: Sell",
+    "Buy\n\n**Executive Summary**: x\n\n**Final call** - Sell the position.",
+    "Buy\n\n**Executive Summary**: x\n\nOur decision is Sell.",
+])
+def test_a_rating_word_that_may_not_be_the_call_needs_review(text):
+    assert extract_rating(text) is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("ending", [
+    "Rating: `Sell`", '**Rating**: "Sell"', "**Rating**: [Sell]", "**Rating**: Strong Sell", "**Rating:**\nSell",
+    "| Rating | Sell |", "Rating is Sell", "Rating = Sell", "Final rating (12-month): Sell",
+    "Recommendation: `Sell`", "**Recommendation**: Strong Sell", "## Final Decision\n**Sell**",
+    "Recommendation is to Sell", "Final call remains Sell", "**Action**: Sell", "**Signal**: Sell",
+    "Executive Summary: Sell the position now.",
+])
+def test_a_later_call_in_any_shape_leaves_the_opening_word_unread(ending):
+    assert extract_rating(f"**Buy**\n\n**Executive Summary**: x.\n\n{ending}") is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("text, rating", [
+    ("## Buy\n\nThe bull's case.\n\n## Decision\n\n- **Rating**: Sell\n- **Executive Summary**: exit.", "Sell"),
+    ("**Buy**\n\nwas proposed.\n\n1. **Rating**: Sell", "Sell"),
+    ("**Overweight**\n\n1. Rating: Hold\n2. Summary: wait.", "Hold"),
+    ("## Hold\n\nThe neutral case.\n\n- **Rating**: Sell", "Sell"),
+    ("# Buy\n\nThe trader's case.\n\nPortfolio Manager rating: Sell", "Sell"),
+    ("## Buy\n\nBull.\n\n## Sell\n\nBear.\n\n**Rating**: Underweight\n\nTrim.", "Underweight"),
+    ("Buy\nOverweight\nHold\nUnderweight\nSell\n\n**Rating**: Hold", "Hold"),
+    ("## Previous decision\n\nHold\n\n## Today\n\n**Rating**: Sell", "Sell"),
+    ("Buy\n\n**Executive Summary**: x\n\nFinal rating: Sell", "Sell"),
+])
+def test_a_labelled_rating_wins_over_a_word_on_its_own(text, rating):
+    assert extract_rating(text) == rating

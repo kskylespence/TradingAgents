@@ -300,32 +300,24 @@ def stream_run(
         if not found_active and selected_analysts and agent_status.get("Bull Researcher") == "pending":
             _set_status("Bull Researcher", "in_progress")
 
-        # Research Team — investment debate
+        # Research Team — investment debate. The Research Manager's ruling is the
+        # investment plan; the debaters' arguments go to the debate callback only,
+        # because a section keeps its last text and must not end up as theirs.
         if chunk.get("investment_debate_state"):
             debate_state = chunk["investment_debate_state"]
             bull_hist = debate_state.get("bull_history", "").strip()
             bear_hist = debate_state.get("bear_history", "").strip()
-            judge = debate_state.get("judge_decision", "").strip()
+            plan = (chunk.get("investment_plan") or "").strip()
 
-            if bull_hist or bear_hist:
+            if (bull_hist or bear_hist) and agent_status["Research Manager"] == "pending":
                 _set_research_team("in_progress")
-            if bull_hist:
-                observer.on_report_section(
-                    "investment_plan", f"### Bull Researcher Analysis\n{bull_hist}"
-                )
-            if bear_hist:
-                observer.on_report_section(
-                    "investment_plan", f"### Bear Researcher Analysis\n{bear_hist}"
-                )
-            if judge:
-                observer.on_report_section(
-                    "investment_plan", f"### Research Manager Decision\n{judge}"
-                )
+            if plan and agent_status["Research Manager"] != "completed":
+                observer.on_report_section("investment_plan", plan)
                 _set_research_team("completed")
                 _set_status("Trader", "in_progress")
 
             observer.on_investment_debate(
-                bull_hist or None, bear_hist or None, judge or None
+                bull_hist or None, bear_hist or None, plan or None
             )
 
         # Trading Team
@@ -338,50 +330,39 @@ def stream_run(
                 _set_status("Trader", "completed")
                 _set_status("Aggressive Analyst", "in_progress")
 
-        # Risk Management Team
+        # Risk Management Team, ruled on by the Portfolio Manager (as above).
         if chunk.get("risk_debate_state"):
             risk_state = chunk["risk_debate_state"]
             agg_hist = risk_state.get("aggressive_history", "").strip()
             con_hist = risk_state.get("conservative_history", "").strip()
             neu_hist = risk_state.get("neutral_history", "").strip()
-            judge = risk_state.get("judge_decision", "").strip()
+            decision = (chunk.get("final_trade_decision") or "").strip()
 
-            if agg_hist:
-                if agent_status.get("Aggressive Analyst") != "completed":
-                    _set_status("Aggressive Analyst", "in_progress")
-                observer.on_report_section(
-                    "final_trade_decision", f"### Aggressive Analyst Analysis\n{agg_hist}"
-                )
-            if con_hist:
-                if agent_status.get("Conservative Analyst") != "completed":
-                    _set_status("Conservative Analyst", "in_progress")
-                observer.on_report_section(
-                    "final_trade_decision", f"### Conservative Analyst Analysis\n{con_hist}"
-                )
-            if neu_hist:
-                if agent_status.get("Neutral Analyst") != "completed":
-                    _set_status("Neutral Analyst", "in_progress")
-                observer.on_report_section(
-                    "final_trade_decision", f"### Neutral Analyst Analysis\n{neu_hist}"
-                )
-            if judge and agent_status.get("Portfolio Manager") != "completed":
-                _set_status("Portfolio Manager", "in_progress")
-                observer.on_report_section(
-                    "final_trade_decision", f"### Portfolio Manager Decision\n{judge}"
-                )
-                _set_status("Aggressive Analyst", "completed")
-                _set_status("Conservative Analyst", "completed")
-                _set_status("Neutral Analyst", "completed")
-                _set_status("Portfolio Manager", "completed")
+            for agent, argued in (("Aggressive Analyst", agg_hist),
+                                  ("Conservative Analyst", con_hist),
+                                  ("Neutral Analyst", neu_hist)):
+                if argued and agent_status[agent] == "pending":
+                    _set_status(agent, "in_progress")
+            if decision and agent_status["Portfolio Manager"] != "completed":
+                observer.on_report_section("final_trade_decision", decision)
+                for agent in ("Aggressive Analyst", "Conservative Analyst",
+                              "Neutral Analyst", "Portfolio Manager"):
+                    _set_status(agent, "completed")
 
             observer.on_risk_debate(
-                agg_hist or None, con_hist or None, neu_hist or None, judge or None
+                agg_hist or None, con_hist or None, neu_hist or None, decision or None
             )
 
         if on_chunk is not None:
             on_chunk(chunk)
 
         trace.append(chunk)
+
+    # The run is over, so nobody is still at work: a manager who answered with
+    # nothing readable leaves no text to go by above.
+    for agent, status in list(agent_status.items()):
+        if status != "completed":
+            _set_status(agent, "completed")
 
     final_state = _merge_chunks(trace)
 

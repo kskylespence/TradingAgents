@@ -10,6 +10,7 @@ import type {
   MessageEvent as RunMessageEvent,
   Rating,
   RiskDebateEvent,
+  RunCompletedEvent,
   RunDetail,
   RunEvent,
   RunStatus,
@@ -109,6 +110,37 @@ const initialReducerState = (): ReducerState => ({
 });
 
 /**
+ * Runs from 0.6.0+hf.1 to 0.7.1+hf.8 stored the debaters' arguments under the
+ * managers' section keys, with the manager's own text missing. Replaying one
+ * must not present an argument as the decision; the Debate tab has them all.
+ */
+function isDebaterArgument(section: string, content: string): boolean {
+  return (
+    (section === "final_trade_decision" &&
+      /^### (Aggressive|Conservative|Neutral) Analyst Analysis\n/.test(content)) ||
+    (section === "investment_plan" &&
+      /^### (Bull|Bear) Researcher Analysis\n/.test(content))
+  );
+}
+
+/**
+ * A finished run has nobody at work. Those same versions never sent the last
+ * status changes, nor any for the Portfolio Manager.
+ */
+function completeAgents(state: ReducerState, end: RunCompletedEvent): void {
+  for (const agent of [...state.agentsByName.keys(), "Portfolio Manager"]) {
+    const known = state.agentsByName.get(agent);
+    if (known?.status === "completed" || known?.status === "error") continue;
+    state.agentsByName.set(agent, {
+      seq: end.seq,
+      type: "agent_status",
+      agent,
+      status: "completed",
+    });
+  }
+}
+
+/**
  * Apply a single event to a draft state, mutating it in place. The caller is
  * responsible for handing in a fresh draft (so the returned reference is
  * new — required by ``useReducer``).
@@ -148,6 +180,7 @@ function applyEvent(state: ReducerState, ev: RunEvent): ReducerState {
       state.messages.push(ev);
       break;
     case "report_section":
+      if (isDebaterArgument(ev.section, ev.content)) break;
       state.reportSections[ev.section] = ev.content;
       break;
     case "investment_debate":
@@ -172,6 +205,7 @@ function applyEvent(state: ReducerState, ev: RunEvent): ReducerState {
       state.finalRating = ev.rating;
       state.terminalStatus = "completed";
       state.progress = 1;
+      completeAgents(state, ev);
       break;
     case "run_failed":
       state.errorMessage = ev.error;
@@ -319,11 +353,21 @@ export function useRun(runId: string | undefined): UseRunResult {
   const finalRating: Rating | undefined =
     reduced.finalRating ?? runQuery.data?.rating ?? undefined;
 
+  // The stored decision stands in for one the stream did not carry.
+  const storedDecision = runQuery.data?.decision_full;
+  const reportSections = useMemo(
+    () =>
+      storedDecision && !reduced.reportSections.final_trade_decision
+        ? { ...reduced.reportSections, final_trade_decision: storedDecision }
+        : reduced.reportSections,
+    [reduced.reportSections, storedDecision],
+  );
+
   return {
     run: runQuery.data,
     agents,
     messages: reduced.messages,
-    reportSections: reduced.reportSections,
+    reportSections,
     toolCalls: reduced.toolCalls,
     investmentDebate: reduced.investmentDebate,
     riskDebate: reduced.riskDebate,

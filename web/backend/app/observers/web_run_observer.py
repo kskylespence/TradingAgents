@@ -365,7 +365,7 @@ class WebRunObserver(RunObserver):
         # If the run-service didn't pre-fill them, fall back to safe
         # defaults rather than crash — the runs-service should always
         # call ``set_completion_info`` first.
-        rating: S.Rating = self._completion_rating or "Hold"
+        rating: S.Rating = self._completion_rating or "REVIEW"
         report_dir = self._completion_report_dir or ""
         payload = self._build(
             S.RunCompletedEvent,

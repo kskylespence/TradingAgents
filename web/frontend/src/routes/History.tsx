@@ -21,6 +21,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useHistory } from "@/hooks/useHistory";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
+import { ratingLabel } from "@/lib/rating";
 import type { Rating, RunStatus, RunSummary } from "@/lib/types";
 
 const STATUS_OPTIONS: Array<{ value: "all" | RunStatus; label: string }> = [
@@ -39,6 +40,7 @@ const RATING_VARIANT: Record<Rating, BadgeProps["variant"]> = {
   Hold: "outline",
   Underweight: "secondary",
   Sell: "destructive",
+  REVIEW: "outline",
 };
 
 /** mm:ss formatter for elapsed seconds; null/undefined -> em-dash. */
@@ -225,7 +227,7 @@ export default function History() {
                       <td className="px-4 py-3">
                         {run.rating ? (
                           <Badge variant={RATING_VARIANT[run.rating]}>
-                            {run.rating}
+                            {ratingLabel(run.rating)}
                           </Badge>
                         ) : (
                           <span className="text-muted-foreground">—</span>

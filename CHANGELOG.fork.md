@@ -24,6 +24,35 @@ for the per-deploy cut workflow.
 
 ### Security
 
+## [0.7.1+hf.9] — 2026-12-29
+
+### Fixed
+
+- **"Final trade decision" shows the Portfolio Manager's decision.** Since
+  0.6.0+hf.1 it showed the Neutral Analyst's argument, and "Investment Plan"
+  the Bear Researcher's: upstream moved the managers' texts to other fields,
+  and the web app went on reading the old ones. The downloaded report was
+  right throughout. Runs from those versions now show their stored decision;
+  their Investment Plan is only in the server's own log files, so that card
+  is gone.
+- **Every agent that took part ends "Completed" on the run page.** The
+  researchers and risk analysts stayed "In progress" for the same reason, and the three risk
+  analysts were listed twice, under two names.
+- **A run no longer records "Hold" when nobody said Hold.** The web app read
+  the rating back from the decision's text and wrote "Hold" when it found no
+  "Rating:" label, so a decision to go Overweight could be listed as a Hold.
+  It now takes the rating the Portfolio Manager gave. When there is none that
+  can be read, the run page and the history say "Needs review".
+- **A rating without its label is read, when the layout leaves no doubt.**
+  Some models answer "Overweight" where "Rating: Overweight" was asked for.
+  That now counts when it is the first line, the Executive Summary follows it,
+  and nothing later names a different call.
+
+Runs finished before this version keep the rating they were stored with.
+
+Before going back to 0.7.1+hf.8 or older, clear the new value, or the history
+page fails there: `UPDATE runs SET rating = NULL WHERE rating = 'REVIEW'`.
+
 ## [0.7.1+hf.8] — 2026-12-26
 
 ### Fixed
@@ -1386,7 +1415,10 @@ handful of upstream-PR backports that hadn't yet shipped in upstream
   Dockerfile ordering is fixed and the auto-discovery loader tolerates
   partial imports during boot.
 
-[Unreleased]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.6...HEAD
+[Unreleased]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.9...HEAD
+[0.7.1+hf.9]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.8...v0.7.1-hf.9
+[0.7.1+hf.8]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.7...v0.7.1-hf.8
+[0.7.1+hf.7]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.6...v0.7.1-hf.7
 [0.7.1+hf.6]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.5...v0.7.1-hf.6
 [0.7.1+hf.5]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.4...v0.7.1-hf.5
 [0.7.1+hf.4]: https://github.com/kskylespence/TradingAgents/compare/v0.7.1-hf.3...v0.7.1-hf.4

@@ -5,8 +5,17 @@
 
 // ----- Enums -----
 
-/** 5-tier Portfolio Manager rating. Source: tradingagents/agents/utils/rating.py:RATINGS_5_TIER. */
-export type Rating = "Buy" | "Overweight" | "Hold" | "Underweight" | "Sell";
+/**
+ * Portfolio Manager rating: five tiers, or "REVIEW" when the decision has no
+ * rating that can be read. Source: tradingagents/agents/rating.py.
+ */
+export type Rating =
+  | "Buy"
+  | "Overweight"
+  | "Hold"
+  | "Underweight"
+  | "Sell"
+  | "REVIEW";
 
 export type RunStatus =
   | "queued"
